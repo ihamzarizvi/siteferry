@@ -1212,7 +1212,8 @@ final class Rest {
 	/**
 	 * Receives one chunk as the raw request body.
 	 *
-	 * Headers: X-SiteFerry-Offset (byte offset) and X-SiteFerry-Sha256 (hex SHA-256 of the body).
+	 * Headers: X-SiteFerry-Offset (byte offset), X-SiteFerry-Sha256 (hex SHA-256 of the chunk as it
+	 * is in the file) and X-SiteFerry-Masked: 1 when the body is XORed with the session's mask.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 */
@@ -1223,7 +1224,11 @@ final class Rest {
 			throw new Job_Exception( __( 'Missing or invalid chunk offset.', 'siteferry' ), Job_Exception::STEP );
 		}
 		ignore_user_abort( true );
-		$upload->append( (int) $offset, $request->get_body(), (string) $request->get_header( 'x_siteferry_sha256' ) );
+		$body = $request->get_body();
+		if ( '1' === (string) $request->get_header( 'x_siteferry_masked' ) ) {
+			$body = $upload->unmask( (int) $offset, $body );
+		}
+		$upload->append( (int) $offset, $body, (string) $request->get_header( 'x_siteferry_sha256' ) );
 		return $upload->to_array();
 	}
 

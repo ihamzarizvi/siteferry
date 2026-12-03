@@ -4,7 +4,7 @@ Tags: backup, migration, restore, google drive, cloud backup
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 7.1
-Stable tag: 0.47.2
+Stable tag: 0.47.3
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -181,6 +181,10 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 8. After a move or restore, check the site for common problems, with fixes you run with one click.
 
 == Changelog ==
+
+= 0.47.3 =
+* Uploading a backup works on hosts whose firewall (ModSecurity, Imunify360, Cloudflare and others) refused part of the file with "HTTP 403": each piece is now scrambled with a random key on the way and checked on arrival. An upload that stopped can continue where it stopped.
+* A clearer message when a firewall in front of the site refuses an upload.
 
 = 0.47.2 =
 * A "Rate SiteFerry" link on the Plugins screen and in SiteFerry's footer.

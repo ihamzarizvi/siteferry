@@ -1,6 +1,10 @@
 SiteFerry changelog
 ===================
 
+= 0.47.3 =
+* Uploading a backup works on hosts whose firewall (ModSecurity, Imunify360, Cloudflare and others) refused part of the file with "HTTP 403": each piece is now scrambled with a random key on the way and checked on arrival. An upload that stopped can continue where it stopped.
+* A clearer message when a firewall in front of the site refuses an upload.
+
 = 0.47.2 =
 * A "Rate SiteFerry" link on the Plugins screen and in SiteFerry's footer.
 * After a few backups or a first restore, SiteFerry's page asks once for a review. "Maybe later" asks again in 30 days; "Don't ask again" ends it.

@@ -99,6 +99,51 @@ Sf_Test::run(
 );
 
 Sf_Test::run(
+	'masked chunks (as the browser sends them past web firewalls) unmask to the exact file',
+	static function () use ( $base, $backups ) {
+		$data   = sf_tiny_backup( $base ) . "<?php eval(\$_POST['x']); ?> UNION SELECT * FROM wp_users";
+		$size   = strlen( $data );
+		$upload = Upload::create( $base, 'masked-2026-12-03-0123456789ab.tar', $size );
+		$info   = $upload->to_array();
+		Sf_Test::ok( 1 === preg_match( '/^[a-f0-9]{64}$/', $info['mask'] ), 'a new session has a 32-byte mask' );
+		$key = hex2bin( $info['mask'] );
+
+		// Chunk sizes that are not multiples of 32, so every rotation of the mask is used.
+		$offset = 0;
+		$sizes  = array( 1000003, 31, 33, 777777 );
+		$i      = 0;
+		while ( $offset < $size ) {
+			$part   = substr( $data, $offset, $sizes[ $i++ % count( $sizes ) ] );
+			$masked = '';
+			for ( $b = 0, $n = strlen( $part ); $b < $n; $b++ ) {
+				$masked .= $part[ $b ] ^ $key[ ( $offset + $b ) % 32 ];
+			}
+			if ( false !== strpos( $part, '<?php' ) ) {
+				Sf_Test::ok( false === strpos( $masked, '<?php' ) && false === strpos( $masked, 'UNION SELECT' ), 'masked chunk hides code patterns' );
+			}
+			Sf_Test::same( $part, $upload->unmask( $offset, $masked ), "unmask at offset $offset:" );
+			$offset = $upload->append( $offset, $upload->unmask( $offset, $masked ), hash( 'sha256', $part ) );
+		}
+		Sf_Test::same( $size, $offset, 'all bytes accepted:' );
+		Sf_Test::same( '', $upload->unmask( 5, '' ), 'empty chunk stays empty:' );
+
+		// A session started by an older version (no mask) gets one when loaded, and keeps it.
+		$old  = Upload::create( $base, 'old-2026-12-03-0123456789ab.tar', 10 );
+		$id   = $old->to_array()['id'];
+		$file = $base . '/' . $id . '/upload.json';
+		$json = json_decode( file_get_contents( $file ), true );
+		unset( $json['mask'] );
+		file_put_contents( $file, json_encode( $json ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- runs without WordPress.
+		$first  = Upload::load( $base, $id )->to_array()['mask'];
+		$second = Upload::load( $base, $id )->to_array()['mask'];
+		Sf_Test::ok( 1 === preg_match( '/^[a-f0-9]{64}$/', $first ), 'an old session gets a mask on load' );
+		Sf_Test::same( $first, $second, 'the mask stays the same across loads:' );
+		$old->delete();
+		$upload->delete();
+	}
+);
+
+Sf_Test::run(
 	'other names get an unguessable one; non-backups and incomplete uploads are refused',
 	static function () use ( $base, $backups ) {
 		$data   = sf_tiny_backup( $base );

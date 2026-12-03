@@ -3025,6 +3025,24 @@
 	// ------------------------------------------------------------ uploads
 
 	/**
+	 * XORs a chunk with the session's 32-byte mask, aligned to the chunk's place in the file. Web
+	 * firewalls refuse request bodies that contain PHP or SQL (a backup is full of both); a masked
+	 * chunk carries no such patterns. The server removes the mask before checking the hash.
+	 */
+	function masked( buffer, maskHex, offset ) {
+		const key = new Uint8Array( 32 );
+		for ( let i = 0; i < 32; i++ ) {
+			key[ i ] = parseInt( maskHex.substr( i * 2, 2 ), 16 );
+		}
+		const bytes = new Uint8Array( buffer.byteLength );
+		bytes.set( new Uint8Array( buffer ) );
+		for ( let i = 0; i < bytes.length; i++ ) {
+			bytes[ i ] ^= key[ ( offset + i ) % 32 ];
+		}
+		return bytes.buffer;
+	}
+
+	/**
 	 * Uploads a file in chunks. Each chunk carries its offset and SHA-256; the server accepts it
 	 * only at the current end of the file. After a reload, choosing the same file again resumes.
 	 */
@@ -3049,10 +3067,15 @@
 		while ( offset < file.size ) {
 			const buffer = await file.slice( offset, Math.min( file.size, offset + cfg.chunk ) ).arrayBuffer();
 			const hash = await sha256( buffer );
+			const mask = /^[a-f0-9]{64}$/.test( session.mask || '' ) ? session.mask : '';
+			const headers = { 'X-SiteFerry-Offset': String( offset ), 'X-SiteFerry-Sha256': hash };
+			if ( mask ) {
+				headers[ 'X-SiteFerry-Masked' ] = '1';
+			}
 			try {
 				const result = await api( 'POST', 'uploads/' + session.id + '/chunk', {
-					raw: buffer,
-					headers: { 'X-SiteFerry-Offset': String( offset ), 'X-SiteFerry-Sha256': hash },
+					raw: mask ? masked( buffer, mask, offset ) : buffer,
+					headers,
 				} );
 				offset = result.offset;
 				failures = 0;
@@ -3114,13 +3137,17 @@
 			}
 			view.finish( true, __( 'Uploaded and checked', 'siteferry' ), nodes );
 		} catch ( error ) {
+			// A 403 without WordPress's own answer comes from a firewall in front of the site.
+			const firewall = 403 === error.status && ! error.code;
 			view.finish( false, __( 'Upload stopped', 'siteferry' ), [
 				el( 'p', {
-					text: sprintf(
-						/* translators: %s: error message */
-						__( '%s Choose the same file again to continue where it stopped.', 'siteferry' ),
-						error.message
-					),
+					text: firewall
+						? __( "The server's firewall refused part of the file (HTTP 403); WordPress never saw it. This happens on hosts that scan uploads for code (ModSecurity, Imunify360, Cloudflare and others). Choose the same file again to continue where it stopped. If it stops again at the same place, ask your host to allow requests to /wp-json/siteferry/ for this site, or send the backup with Move instead.", 'siteferry' )
+						: sprintf(
+							/* translators: %s: error message */
+							__( '%s Choose the same file again to continue where it stopped.', 'siteferry' ),
+							error.message
+						),
 				} ),
 			] );
 		}

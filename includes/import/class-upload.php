@@ -25,6 +25,12 @@ defined( 'ABSPATH' ) || exit;
  * chunk can never corrupt the file. Bytes a dead request wrote after the last recorded offset are
  * cut off before the next chunk. Only post_max_size limits the chunk size; upload_max_filesize
  * does not apply because chunks are sent as the raw request body.
+ *
+ * Each session has a random 32-byte mask. The browser XORs every chunk with it (aligned to the
+ * file offset) and the server removes it before checking the hash. A backup contains PHP code and
+ * SQL, and web application firewalls (ModSecurity, Imunify360, Cloudflare and others) refuse
+ * request bodies with such patterns, always at the same chunk; masked chunks carry no patterns.
+ * The mask only hides content from pattern matching; it is not encryption.
  */
 final class Upload {
 
@@ -42,7 +48,7 @@ final class Upload {
 	private $dir;
 
 	/**
-	 * Session data: id, name, size, offset, created, updated.
+	 * Session data: id, name, size, offset, mask, created, updated.
 	 *
 	 * @var array
 	 */
@@ -103,6 +109,7 @@ final class Upload {
 				'name'    => $name,
 				'size'    => $size,
 				'offset'  => 0,
+				'mask'    => bin2hex( random_bytes( 32 ) ),
 				'created' => time(),
 				'updated' => time(),
 			)
@@ -128,7 +135,34 @@ final class Upload {
 		if ( ! is_array( $data ) || ! isset( $data['id'] ) || $id !== $data['id'] ) {
 			throw new Job_Exception( __( 'Unknown upload.', 'siteferry' ), Job_Exception::NOT_FOUND );
 		}
-		return new self( $dir, $data );
+		$upload = new self( $dir, $data );
+		// Sessions started by older versions get a mask now, so they can continue masked.
+		if ( ! isset( $data['mask'] ) || ! preg_match( '/^[a-f0-9]{64}$/', (string) $data['mask'] ) ) {
+			$upload->data['mask'] = bin2hex( random_bytes( 32 ) );
+			$upload->save();
+		}
+		return $upload;
+	}
+
+	/**
+	 * Removes the session's mask from a chunk the browser masked.
+	 *
+	 * Byte i of the file was XORed with byte (i mod 32) of the mask, so the mask is rotated to the
+	 * chunk's offset first.
+	 *
+	 * @param int    $offset Where the chunk starts in the file.
+	 * @param string $bytes  Masked chunk.
+	 * @return string The chunk as it is in the file.
+	 */
+	public function unmask( int $offset, string $bytes ): string {
+		$length = strlen( $bytes );
+		$key    = (string) hex2bin( (string) $this->data['mask'] );
+		if ( 0 === $length || 32 !== strlen( $key ) ) {
+			return $bytes;
+		}
+		$shift = $offset % 32;
+		$key   = substr( $key, $shift ) . substr( $key, 0, $shift );
+		return $bytes ^ substr( str_repeat( $key, intdiv( $length, 32 ) + 1 ), 0, $length );
 	}
 
 	/**
@@ -236,7 +270,7 @@ final class Upload {
 	/**
 	 * Session data for the browser.
 	 *
-	 * @return array{id:string,name:string,size:int,offset:int}
+	 * @return array{id:string,name:string,size:int,offset:int,mask:string}
 	 */
 	public function to_array(): array {
 		return array(
@@ -244,6 +278,7 @@ final class Upload {
 			'name'   => $this->data['name'],
 			'size'   => (int) $this->data['size'],
 			'offset' => (int) $this->data['offset'],
+			'mask'   => isset( $this->data['mask'] ) ? (string) $this->data['mask'] : '',
 		);
 	}
 
