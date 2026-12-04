@@ -285,6 +285,11 @@ final class Job {
 	 * File name of the backup a job makes, restores, sends, fetches or checks ('' if none).
 	 */
 	private function backup_name(): string {
+		// A finished backup: the file it ended as (a .wpress backup is made as a TAR first).
+		$made = isset( $this->data['result']['name'] ) ? $this->data['result']['name'] : '';
+		if ( is_string( $made ) && '' !== $made ) {
+			return basename( str_replace( '\\', '/', $made ) );
+		}
 		foreach ( array( 'name', 'archive', 'file' ) as $key ) {
 			$value = $this->option( $key, '' );
 			if ( is_string( $value ) && '' !== $value ) {

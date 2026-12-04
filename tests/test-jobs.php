@@ -192,6 +192,19 @@ Sf_Test::run(
 );
 
 Sf_Test::run(
+	'the summary names the backup a job ended as (a .wpress backup is made as a TAR first)',
+	static function () use ( $base ) {
+		list( $job ) = Job::create( $base, 'export', array( 'test.count' ), array( 'archive' => 'site-2026-12-04-0a1b2c3d4e5f.tar' ) );
+		Sf_Test::same( 'site-2026-12-04-0a1b2c3d4e5f.tar', $job->summary()['backup'], 'while it runs:' );
+		$job->set_result( array( 'name' => 'site-2026-12-04-0a1b2c3d4e5f.wpress' ) );
+		Sf_Test::same( 'site-2026-12-04-0a1b2c3d4e5f.wpress', $job->summary()['backup'], 'when made:' );
+		list( $check ) = Job::create( $base, 'check', array( 'test.count' ), array( 'name' => 'site-2026-12-04-0a1b2c3d4e5f.tar' ) );
+		$check->set_result( array( 'checked' => array( 'name' => 'site-2026-12-04-0a1b2c3d4e5f.tar' ) ) );
+		Sf_Test::same( 'site-2026-12-04-0a1b2c3d4e5f.tar', $check->summary()['backup'], 'a nested result name is not used:' );
+	}
+);
+
+Sf_Test::run(
 	'storage folders get deny files',
 	static function () use ( $base ) {
 		$dir = Storage::ensure( $base . '/protected/inner' );

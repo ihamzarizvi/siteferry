@@ -1020,6 +1020,24 @@
 	font-size: 12px;
 }
 
+/* How safe the scheduled backups are, and the one step that would help most. */
+.sf-protect {
+	display: flex;
+	flex-basis: 100%;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	font-size: 12px;
+}
+
+.siteferry .sf-protect .sf-chip {
+	margin-right: 0;
+}
+
+.siteferry .sf-protect .sf-protect-action {
+	font-size: 12px;
+}
+
 .sf-schedule-last.is-bad {
 	color: var(--sf-port);
 }
@@ -1703,6 +1721,19 @@
 	max-width: 56ch;
 	font-size: 12px;
 	color: var(--sf-ink-soft);
+}
+
+/* An unfinished upload per line, with its Discard link. */
+.siteferry .sf-unfinished {
+	display: block;
+}
+
+.siteferry .sf-unfinished + .sf-unfinished {
+	margin-top: 4px;
+}
+
+.siteferry .sf-unfinished .button-link {
+	font-size: inherit;
 }
 
 #siteferry-upload-progress {

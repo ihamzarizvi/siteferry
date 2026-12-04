@@ -60,7 +60,7 @@ large sites, low PHP time limits and dropped connections don't break a backup or
 | --- | --- |
 | Price | Free and open source (GPL), with no premium version, licence keys or add-ons |
 | Cloud backup | Google Drive, Dropbox, Amazon S3 and S3-compatible storage, FTP/FTPS, with one-click sign-in for Google and Dropbox |
-| Automatic backups | Daily, weekly or monthly, to several storages at once, with a 3-2-1 backup meter and email alerts |
+| Automatic backups | Daily, weekly or monthly, to several storages at once, with a plain "how safe are my copies" meter (3-2-1) and email alerts |
 | Incremental backups | "Changes only" backups after a full one: a few MB instead of hundreds |
 | Safe restore | Preview what a restore will change, check every file first, automatic rollback, and Undo afterwards |
 | Restore one thing | One file, one post or page, one plugin, theme or table, without touching the rest |
@@ -96,12 +96,12 @@ large sites, low PHP time limits and dropped connections don't break a backup or
 
 - **Scheduled backups** every day, week or month at a set time, run by the server with nobody
   logged in.
-- **Several storages per schedule**, with a **3-2-1 backup meter**: 3 copies, on 2 kinds of
-  storage, 1 off-site.
+- **Several storages per schedule**, with a **protection meter** in plain words ("Only on this
+  server", "Well protected") based on the 3-2-1 rule: 3 copies, on 2 kinds of storage, 1 off-site.
 - **Retention**: keep the newest N, or **keep one backup a day, a week and a month**
   (grandfather-father-son), with a preview of what the next run keeps and deletes.
 - **"Make a full backup every N runs"**, with changes-only backups in between.
-- **Backups before risky changes**: a quick snapshot before WordPress, a plugin or a theme updates,
+- **Safety backups before updates**: a quick snapshot before WordPress, a plugin or a theme updates,
   before a plugin or theme is deleted, and before the theme is switched.
 - **Weekly check of stored copies**: SiteFerry downloads copies from your storages, verifies every
   checksum and emails you if one is damaged or missing.
@@ -121,7 +121,7 @@ large sites, low PHP time limits and dropped connections don't break a backup or
 - **Safety backup and Undo this restore**.
 - **Restore only part of a backup**: the database, the files, single tables, or one plugin, theme
   or folder.
-- **Restore one file** from "Look inside", checked against its checksum, with Undo.
+- **Restore one file** from "Browse files", checked against its checksum, with Undo.
 - **Restore one post or page** with its custom fields, categories and tags, with Undo.
 - **Compare two backups**: plugins, themes, versions, content counts, tables and files, older to
   newer, plus a **backup timeline**.
@@ -163,7 +163,7 @@ large sites, low PHP time limits and dropped connections don't break a backup or
 <summary><b>Admin and access</b></summary>
 
 - **Live progress in the admin bar** ("SiteFerry 42%") on every admin page while a job runs.
-- **Activity log** with CSV download.
+- **History** of every backup, restore and transfer, with CSV download.
 - **Role-based access**: let other roles see backups, make backups, restore, or change settings.
 - Works on phones; leave the page during a job and come back later.
 
@@ -181,7 +181,7 @@ large sites, low PHP time limits and dropped connections don't break a backup or
 
 1. Open **SiteFerry → Backups** and click **Back up now**. That backs up the whole site to this
    server.
-2. Click **Customize** for more: leave parts out, compress, protect with a password, make a
+2. Click **Backup options** for more: leave parts out, compress, protect with a password, make a
    changes-only backup, choose `.tar` or `.wpress`, send to a storage. **Save as my settings**
    keeps your choices for next time.
 3. When it's ready, download it, send it to a storage, or name and tag it.
@@ -193,13 +193,13 @@ wp siteferry export --changes-only --send=gdrive
 
 ## Automatic scheduled backups
 
-Click **Schedule** on the Backups tab and tick **Back up automatically**: when (daily, weekly or
+Click **Automatic backups** on the Backups tab (or in the SiteFerry menu) and tick **Back up automatically**: when (daily, weekly or
 monthly at a time in your time zone), what to include, which storages to send to, how many to keep
 (newest N, or one a day, week and month), how often to make a full backup, and when to email you.
 **Run it now** starts it straight away.
 
-The same panel turns on **backups before updates and risky changes** and the **weekly check of
-stored copies**.
+The same panel turns on **safety backups before updates** (and before deleting a plugin or theme or
+switching the theme) and the **weekly backup check** of stored copies.
 
 > [!TIP]
 > WordPress runs scheduled tasks when someone visits the site. On a quiet site, or with
@@ -225,7 +225,7 @@ flowchart TD
     W -->|"Any failure"| RB["The previous site is put back"]
 ```
 
-**Restore only what you need.** In a backup's menu, **Look inside** lists its folders, files and
+**Restore only what you need.** In a backup's menu, **Browse files** lists its folders, files and
 tables. Restore one file, one post or page, one plugin or theme, a folder, or single tables, and
 everything else stays as it is.
 
@@ -237,7 +237,7 @@ wp siteferry import mysite-2026-11-05-1a2b3c4d5e6f.tar --tables=wp_posts,wp_post
 ## How to migrate WordPress to a new host or domain
 
 - **With a backup file**: back up the old site and download it (or send it to a storage both sites
-  can reach). On the new site, **Upload a backup** and click **Move here**. SiteFerry shows
+  can reach). On the new site, choose it under **Restore from a file**. SiteFerry shows
   *From → Into* and replaces the old address everywhere.
 - **Straight from server to server**: on the new site open **Move → Receive** and make a key; on
   the old site open **Move → Send**, paste it, and click **Move this site there**. The backup
@@ -283,7 +283,7 @@ One-click Google and Dropbox sign-in passes through SiteFerry's sign-in service 
 
 ## WordPress staging site
 
-Click **Staging** on the Backups tab. SiteFerry copies the site into a subfolder (default
+Click **Staging (test copy)** on the Backups tab. SiteFerry copies the site into a subfolder (default
 `/staging/`) with its own database tables, so the live site is never touched. The copy shows a
 red **STAGING** badge, tells search engines not to index it, holds back outgoing email, and has
 no access to your cloud storage. **Delete staging** removes the folder and its tables.
@@ -420,7 +420,7 @@ changes-only backups in between.
 <details>
 <summary><b>How do I restore one post, page or file from a WordPress backup?</b></summary>
 
-Open **Look inside** in the backup's menu. Restore a single file, or open **Posts and pages** and
+Open **Browse files** in the backup's menu. Restore a single file, or open **Posts and pages** and
 restore one post or page with its custom fields and categories. Both come with Undo.
 
 </details>
@@ -428,7 +428,7 @@ restore one post or page with its custom fields and categories. Both come with U
 <details>
 <summary><b>How do I create a WordPress staging site?</b></summary>
 
-Click **Staging** on the Backups tab. SiteFerry copies the site into a subfolder with its own
+Click **Staging (test copy)** on the Backups tab. SiteFerry copies the site into a subfolder with its own
 tables, hidden from search engines and with email held back. Delete it with one click when you're
 done.
 

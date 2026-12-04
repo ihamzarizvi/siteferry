@@ -31,20 +31,20 @@ final class Destinations {
 
 	const OPTION = 'siteferry_destinations';
 
-	/** Destination id => driver class. */
+	/** Destination id => driver class, in the order the admin screen lists them (sign-in ones first). */
 	const DRIVERS = array(
-		's3'      => S3_Driver::class,
-		'ftp'     => Ftp_Driver::class,
 		'gdrive'  => Gdrive_Driver::class,
 		'dropbox' => Dropbox_Driver::class,
+		's3'      => S3_Driver::class,
+		'ftp'     => Ftp_Driver::class,
 	);
 
 	/** Destination id => [name, short name]. */
 	const LABELS = array(
-		's3'      => array( 'S3-compatible storage', 'S3' ),
-		'ftp'     => array( 'FTP server', 'FTP' ),
 		'gdrive'  => array( 'Google Drive', 'Google Drive' ),
 		'dropbox' => array( 'Dropbox', 'Dropbox' ),
+		's3'      => array( 'S3-compatible storage', 'S3' ),
+		'ftp'     => array( 'FTP server', 'FTP' ),
 	);
 
 	/**

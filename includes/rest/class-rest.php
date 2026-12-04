@@ -1147,12 +1147,34 @@ final class Rest {
 	/**
 	 * Cancels an unfinished job (its work is undone).
 	 *
-	 * @param WP_REST_Request $request Request.
+	 * With "discard", a restore that was only checked (closed before "Restore now", so nothing on
+	 * the site changed) leaves no entry in the History list: its job folder is removed.
+	 *
+	 * @param WP_REST_Request $request Request, with optional "discard".
 	 */
 	public static function cancel( WP_REST_Request $request ): array {
-		$job = self::load_job( $request );
+		$job     = self::load_job( $request );
+		$checked = rest_sanitize_boolean( $request->get_param( 'discard' ) ) && self::only_checked( $job );
 		Runner::cancel( $job );
-		return $job->summary();
+		$summary = $job->summary();
+		if ( $checked ) {
+			Io::remove_tree( $job->dir() );
+			$summary['discarded'] = true;
+		}
+		return $summary;
+	}
+
+	/**
+	 * Whether a job is a restore that has not got past its confirmation step (nothing changed yet).
+	 *
+	 * @param Job $job The job.
+	 */
+	private static function only_checked( Job $job ): bool {
+		if ( 'import' !== $job->type() || $job->finished() || '' !== (string) $job->option( 'parent', '' ) ) {
+			return false;
+		}
+		$confirm = array_search( 'import.confirm', $job->steps(), true );
+		return false !== $confirm && $job->step_index() <= $confirm;
 	}
 
 	/**

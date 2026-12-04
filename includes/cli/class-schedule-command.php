@@ -16,7 +16,7 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Shows the backup schedule and runs it now. The schedule itself is set on the Backups tab
- * ("Schedule"). WP-Cron starts scheduled backups; on sites with DISABLE_WP_CRON, a server cron job
+ * ("Automatic backups"). WP-Cron starts scheduled backups; on sites with DISABLE_WP_CRON, a server cron job
  * must run wp-cron.php (or `wp cron event run --due-now`).
  */
 final class Schedule_Command {

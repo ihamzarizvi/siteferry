@@ -851,7 +851,7 @@ final class Command {
 	 * : Only this kind: export, import, send, fetch, check, staging, staging-delete or checklist.
 	 *
 	 * [--format=<format>]
-	 * : Output format. csv is the same file as "Download CSV" on the Activity tab.
+	 * : Output format. csv is the same file as "Download CSV" on the History tab.
 	 * ---
 	 * default: table
 	 * options:

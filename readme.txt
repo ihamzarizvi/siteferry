@@ -4,7 +4,7 @@ Tags: backup, migration, restore, google drive, cloud backup
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 7.1
-Stable tag: 0.47.3
+Stable tag: 0.48.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,7 +27,7 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 * **Google Drive** and **Dropbox**, connected with one click.
 * **Amazon S3** and S3-compatible storage: Backblaze B2, Wasabi, Cloudflare R2, DigitalOcean Spaces, MinIO.
 * **FTP and FTPS** servers.
-* Send each scheduled backup to several places, with a 3-2-1 check that shows how safe your copies are.
+* Send each scheduled backup to several places, and see at a glance how safe your copies are.
 
 = Restore with confidence =
 
@@ -41,7 +41,7 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 * **Move a site** straight from one server to another with a one-time key, encrypted end to end.
 * **Change domain:** addresses are replaced everywhere, serialized data included.
 * **Staging:** a private copy of the site in a subfolder, to test changes safely.
-* **After-move check:** finds old addresses, http links on https sites, permalink, email and cache problems, with one-click fixes.
+* **Health check:** after a move or restore, finds old addresses, http links on https sites, permalink, email and cache problems, with one-click fixes.
 * **Multisite:** back up whole networks, take one site out, or add a site to a network.
 * **.wpress files:** imports and makes backups in the All-in-One WP Migration format.
 
@@ -57,7 +57,7 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 1. In your dashboard, go to **Plugins → Add Plugin**, search for **SiteFerry** and click **Install Now**, then **Activate**.
 2. Open **SiteFerry** in the admin menu and click **Back up now**.
 3. To keep copies off your server, open the **Storage** tab and connect Google Drive, Dropbox, S3 or FTP.
-4. Click **Schedule** on the Backups tab to back up automatically.
+4. Click **Automatic backups** on the Backups tab to back up automatically.
 
 == Frequently Asked Questions ==
 
@@ -77,19 +77,19 @@ On the Backups tab, click **Restore** next to the backup. SiteFerry checks it, s
 
 Install SiteFerry on the new site, open **Move a site**, choose **Receive a site here** and click **Make a key**. Paste that key into **Move a site** on the old site. The site is backed up, encrypted and sent straight to the new server. On the new site, click **Move it here**. Addresses are replaced for you.
 
-You can also download a backup from the old site and use **Upload a backup** on the new one.
+You can also download a backup from the old site and use **Restore from a file** on the new one.
 
 = Can I move a site from localhost to a live server? =
 
-Yes. Make the key on the live site and paste it into SiteFerry on your local site: your computer sends the site to the live server. The other way round, from a live server to your computer, the live server cannot reach your local site, so download a backup on the live site and use **Upload a backup** locally.
+Yes. Make the key on the live site and paste it into SiteFerry on your local site: your computer sends the site to the live server. The other way round, from a live server to your computer, the live server cannot reach your local site, so download a backup on the live site and use **Restore from a file** locally.
 
 = How do I schedule automatic backups? =
 
-Click **Schedule** on the Backups tab, tick **Back up automatically** and choose daily, weekly or monthly, the time, and where the backups go (this server, Google Drive, Dropbox, S3 or FTP). Set how many to keep, and SiteFerry deletes older scheduled backups for you. Nobody needs to be logged in for it to run.
+Click **Automatic backups** on the Backups tab, tick **Back up automatically** and choose daily, weekly or monthly, the time, and where the backups go (this server, Google Drive, Dropbox, S3 or FTP). Set how many to keep, and SiteFerry deletes older scheduled backups for you. Nobody needs to be logged in for it to run.
 
 = How do I back up to Google Drive or Dropbox? =
 
-Open the **Storage** tab, open Google Drive or Dropbox and click **Sign in**. SiteFerry can only see the files and folder it makes itself, nothing else in your account. Then choose that storage under **Customize** or in the **Schedule**.
+Open the **Storage** tab, open Google Drive or Dropbox and click **Sign in**. SiteFerry can only see the files and folder it makes itself, nothing else in your account. Then choose that storage under **Backup options** or in **Automatic backups**.
 
 = What happens if a backup or restore stops halfway? =
 
@@ -117,11 +117,11 @@ Yes. On a network, super admins back up the whole network. You can also take one
 
 = Can I restore All-in-One WP Migration (.wpress) backups? =
 
-Yes. Upload the .wpress file and restore it like any other backup, or make a .wpress file under **Customize**. Password-protected .wpress files are not supported yet. SiteFerry is not affiliated with or endorsed by ServMask or All-in-One WP Migration, and contains none of its code; the name is used only to say which files SiteFerry can read and write.
+Yes. Choose the .wpress file under **Restore from a file** and restore it like any other backup, or make a .wpress file under **Backup options**. Password-protected .wpress files are not supported yet. SiteFerry is not affiliated with or endorsed by ServMask or All-in-One WP Migration, and contains none of its code; the name is used only to say which files SiteFerry can read and write.
 
 = How do I make a staging site? =
 
-Click **Staging** on the Backups tab, choose a subfolder name and click **Create the staging copy**. The copy has its own database tables, a STAGING badge, is hidden from search engines and holds back email. Delete it from the same place when you are done.
+Click **Staging (test copy)** on the Backups tab, choose a subfolder name and click **Create the staging copy**. The copy has its own database tables, a STAGING badge, is hidden from search engines and holds back email. Delete it from the same place when you are done.
 
 = Can I use WP-CLI? =
 
@@ -175,12 +175,21 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 2. Before a restore, SiteFerry checks the backup and shows what will change. A safety backup lets you undo it.
 3. Choose what goes into a backup, and see its size and how long it takes before you start.
 4. Storage: Amazon S3 and S3-compatible services, FTP/FTPS servers, Google Drive and Dropbox.
-5. Scheduled backups: daily, weekly or monthly, to one or more storages, with a 3-2-1 check.
+5. Automatic backups: daily, weekly or monthly, to one or more storages, with how safe the copies are.
 6. Move a site straight to another server with a one-time key.
 7. Staging: a private copy of the site in a subfolder, to try changes safely.
 8. After a move or restore, check the site for common problems, with fixes you run with one click.
 
 == Changelog ==
+
+= 0.48.0 =
+* Clearer names: "Restore from a file", "Automatic backups", "Backup options", "Health check", "User access" and "History"; in a backup's menu "Browse files", "Copy to ..." and "Verify backup".
+* Restore from a file: once the file is uploaded, SiteFerry goes straight on to check it and show what would change. Nothing changes until you confirm.
+* An unfinished upload can be discarded.
+* The Backups tab says in plain words how safe your automatic backups are, such as "Only on this server", with the one step that would help, instead of "3-2-1: 1 of 3".
+* The SiteFerry menu has items for Backups, Automatic backups, Move a site, Storage and History, and links to a part of the page work without reloading it.
+* Storage lists Google Drive and Dropbox first.
+* Fixed: closing a restore check added "Cancelled" to History; History showed a temporary .tar name for .wpress backups; the keep preview said "today" for a run tomorrow; "0 plugins" and "1 copies" in some texts; "Move a site" opened on the sending side although its steps start on the new site.
 
 = 0.47.3 =
 * Uploading a backup works on hosts whose firewall (ModSecurity, Imunify360, Cloudflare and others) refused part of the file with "HTTP 403": each piece is now scrambled with a random key on the way and checked on arrival. An upload that stopped can continue where it stopped.

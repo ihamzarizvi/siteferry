@@ -68,16 +68,29 @@ final class Admin {
 		if ( is_multisite() && ! is_main_site() ) {
 			return; // A network is backed up whole, from its main site.
 		}
-		$hook = add_menu_page(
+		$view     = is_multisite() ? 'manage_network_options' : \SiteFerry\Security\Caps::VIEW;
+		$settings = is_multisite() ? 'manage_network_options' : \SiteFerry\Security\Caps::SETTINGS;
+		$hook     = add_menu_page(
 			__( 'SiteFerry', 'siteferry' ),
 			__( 'SiteFerry', 'siteferry' ),
-			is_multisite() ? 'manage_network_options' : \SiteFerry\Security\Caps::VIEW,
+			$view,
 			self::SLUG,
 			array( self::class, 'render' ),
 			'dashicons-migrate',
 			80
 		);
 		add_action( 'load-' . $hook, array( self::class, 'load' ) );
+		// The first item is the page itself; the others open a part of it (the script follows the #).
+		add_submenu_page( self::SLUG, __( 'Backups', 'siteferry' ), __( 'Backups', 'siteferry' ), $view, self::SLUG, array( self::class, 'render' ) );
+		$parts = array(
+			'schedule' => array( __( 'Automatic backups', 'siteferry' ), $settings ),
+			'move'     => array( __( 'Move a site', 'siteferry' ), $settings ),
+			'storage'  => array( __( 'Storage', 'siteferry' ), $view ),
+			'history'  => array( __( 'History', 'siteferry' ), $view ),
+		);
+		foreach ( $parts as $part => $item ) {
+			add_submenu_page( self::SLUG, $item[0], $item[0], $item[1], 'admin.php?page=' . self::SLUG . '#' . $part );
+		}
 	}
 
 	/**
@@ -143,7 +156,7 @@ final class Admin {
 		$tabs = array(
 			'backups'  => __( 'Backups', 'siteferry' ),
 			'storage'  => __( 'Storage', 'siteferry' ),
-			'activity' => __( 'Activity', 'siteferry' ),
+			'activity' => __( 'History', 'siteferry' ),
 		);
 		$whole_parts = array(
 			'exclude_media'   => __( 'Media library (uploads)', 'siteferry' ),
@@ -222,26 +235,26 @@ final class Admin {
 							</p>
 						</div>
 						<div class="sf-tools">
-							<button type="button" class="button sf-btn" id="siteferry-upload-toggle" aria-expanded="false" aria-controls="siteferry-upload"><span class="dashicons dashicons-upload" aria-hidden="true"></span><?php esc_html_e( 'Upload a backup', 'siteferry' ); ?></button>
-							<button type="button" class="button sf-btn" id="siteferry-schedule-toggle" aria-expanded="false" aria-controls="siteferry-schedule-form"><span class="dashicons dashicons-clock" aria-hidden="true"></span><?php esc_html_e( 'Schedule', 'siteferry' ); ?><span class="sf-btn-state" id="siteferry-schedule-state" hidden></span></button>
+							<button type="button" class="button sf-btn" id="siteferry-upload-toggle" aria-expanded="false" aria-controls="siteferry-upload"><span class="dashicons dashicons-upload" aria-hidden="true"></span><?php esc_html_e( 'Restore from a file', 'siteferry' ); ?></button>
+							<button type="button" class="button sf-btn" id="siteferry-schedule-toggle" aria-expanded="false" aria-controls="siteferry-schedule-form"><span class="dashicons dashicons-clock" aria-hidden="true"></span><?php esc_html_e( 'Automatic backups', 'siteferry' ); ?><span class="sf-btn-state" id="siteferry-schedule-state" hidden></span></button>
 							<button type="button" class="button sf-btn" id="siteferry-move-toggle" aria-expanded="false" aria-controls="siteferry-move"><span class="dashicons dashicons-migrate" aria-hidden="true"></span><?php esc_html_e( 'Move a site', 'siteferry' ); ?></button>
-							<button type="button" class="button sf-btn" id="siteferry-staging-toggle" aria-expanded="false" aria-controls="siteferry-staging"><span class="dashicons dashicons-admin-multisite" aria-hidden="true"></span><?php esc_html_e( 'Staging', 'siteferry' ); ?></button>
-							<button type="button" class="button sf-btn" id="siteferry-checklist-toggle" aria-expanded="false" aria-controls="siteferry-checklist"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span><?php esc_html_e( 'Check the site', 'siteferry' ); ?></button>
+							<button type="button" class="button sf-btn" id="siteferry-staging-toggle" aria-expanded="false" aria-controls="siteferry-staging"><span class="dashicons dashicons-admin-multisite" aria-hidden="true"></span><?php esc_html_e( 'Staging (test copy)', 'siteferry' ); ?></button>
+							<button type="button" class="button sf-btn" id="siteferry-checklist-toggle" aria-expanded="false" aria-controls="siteferry-checklist"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span><?php esc_html_e( 'Health check', 'siteferry' ); ?></button>
 							<?php if ( ! is_multisite() ) : ?>
-								<button type="button" class="button sf-btn" id="siteferry-access-toggle" aria-expanded="false" aria-controls="siteferry-access"><span class="dashicons dashicons-groups" aria-hidden="true"></span><?php esc_html_e( 'Who can use it', 'siteferry' ); ?></button>
+								<button type="button" class="button sf-btn" id="siteferry-access-toggle" aria-expanded="false" aria-controls="siteferry-access"><span class="dashicons dashicons-groups" aria-hidden="true"></span><?php esc_html_e( 'User access', 'siteferry' ); ?></button>
 							<?php endif; ?>
 						</div>
 					</div>
 					<div class="sf-now">
 						<button type="submit" form="siteferry-export-form" class="button button-primary sf-btn sf-btn-now" id="siteferry-backup-now"><span class="dashicons dashicons-backup" aria-hidden="true"></span><span class="sf-btn-label"><?php esc_html_e( 'Back up now', 'siteferry' ); ?></span></button>
 						<p class="sf-now-line" id="siteferry-now-line" aria-live="polite"></p>
-						<button type="button" class="button sf-btn" id="siteferry-options-toggle" aria-expanded="false" aria-controls="siteferry-export-form"><span class="dashicons dashicons-edit" aria-hidden="true"></span><?php esc_html_e( 'Customize', 'siteferry' ); ?></button>
+						<button type="button" class="button sf-btn" id="siteferry-options-toggle" aria-expanded="false" aria-controls="siteferry-export-form"><span class="dashicons dashicons-edit" aria-hidden="true"></span><?php esc_html_e( 'Backup options', 'siteferry' ); ?></button>
 					</div>
 					<p class="sf-schedule-line" id="siteferry-schedule-line" hidden></p>
 
 					<form id="siteferry-export-form" class="sf-drawer" hidden>
 						<div class="sf-drawer-head">
-							<h3 class="sf-drawer-title"><?php esc_html_e( 'Customize “Back up now”', 'siteferry' ); ?></h3>
+							<h3 class="sf-drawer-title"><?php esc_html_e( 'Backup options', 'siteferry' ); ?></h3>
 							<p class="sf-drawer-note"><?php esc_html_e( 'Changes here apply to your next backup. Click “Save as my settings” to keep them for every backup you make with “Back up now”.', 'siteferry' ); ?></p>
 						</div>
 						<h3 class="sf-sub"><?php esc_html_e( 'What goes into the backup', 'siteferry' ); ?></h3>
@@ -353,7 +366,7 @@ final class Admin {
 					</form>
 
 					<div id="siteferry-upload" class="sf-drawer" hidden>
-						<p class="sf-drawer-note"><?php esc_html_e( 'Upload a backup to restore it here, or to move another site here. It is added to the list below; nothing changes until you choose to restore it.', 'siteferry' ); ?></p>
+						<p class="sf-drawer-note"><?php esc_html_e( 'Choose a backup file to restore it on this site, or to move another site here. It is uploaded and checked, then SiteFerry shows what would change. Nothing changes until you confirm.', 'siteferry' ); ?></p>
 						<input type="file" id="siteferry-file" class="sf-file-input" multiple>
 						<label for="siteferry-file" class="sf-drop" id="siteferry-drop">
 							<span class="dashicons dashicons-upload" aria-hidden="true"></span>
@@ -367,20 +380,20 @@ final class Admin {
 					<?php self::render_schedule( $whole_parts, $clutter ); ?>
 
 					<div id="siteferry-move" class="sf-drawer sf-move" hidden>
-						<p class="sf-drawer-note"><?php esc_html_e( 'Move a site straight from one server to another, with SiteFerry on both. Start on the new site.', 'siteferry' ); ?></p>
+						<p class="sf-drawer-note"><?php esc_html_e( 'Move a site straight from one server to another, with SiteFerry on both. Start on the new site: it makes a key for the old one.', 'siteferry' ); ?></p>
 						<div class="sf-choices" role="radiogroup" aria-label="<?php esc_attr_e( 'Which site is this?', 'siteferry' ); ?>">
 							<label class="sf-choice">
-								<input type="radio" name="siteferry_move_mode" value="receive">
+								<input type="radio" name="siteferry_move_mode" value="receive" checked>
 								<span class="sf-choice-name"><?php esc_html_e( 'Receive a site here', 'siteferry' ); ?></span>
 								<span class="sf-choice-note"><?php esc_html_e( 'This is the new site: make a key for the old one.', 'siteferry' ); ?></span>
 							</label>
 							<label class="sf-choice">
-								<input type="radio" name="siteferry_move_mode" value="send" checked>
+								<input type="radio" name="siteferry_move_mode" value="send">
 								<span class="sf-choice-name"><?php esc_html_e( 'Send this site to another server', 'siteferry' ); ?></span>
 								<span class="sf-choice-note"><?php esc_html_e( 'This is the old site: paste the key from the new one.', 'siteferry' ); ?></span>
 							</label>
 						</div>
-						<div class="sf-move-half" id="siteferry-move-send">
+						<div class="sf-move-half" id="siteferry-move-send" hidden>
 							<ol class="sf-steps">
 								<li><?php esc_html_e( 'On the new site, install SiteFerry, open "Move a site", choose "Receive a site here" and click "Make a key".', 'siteferry' ); ?></li>
 								<li><?php esc_html_e( 'Paste that key below and click "Check the key".', 'siteferry' ); ?></li>
@@ -394,14 +407,14 @@ final class Admin {
 							<p class="sf-actions"><button type="button" class="button" id="siteferry-move-check"><?php esc_html_e( 'Check the key', 'siteferry' ); ?></button></p>
 							<div id="siteferry-move-target" class="sf-move-target" hidden></div>
 						</div>
-						<div class="sf-move-half" id="siteferry-move-receive" hidden>
+						<div class="sf-move-half" id="siteferry-move-receive">
 							<ol class="sf-steps">
 								<li><?php esc_html_e( 'Click "Make a key" below and copy it. It works once, for 24 hours.', 'siteferry' ); ?></li>
 								<li><?php esc_html_e( 'On the old site, open SiteFerry, "Move a site", choose "Send this site to another server" and paste the key there.', 'siteferry' ); ?></li>
 								<li><?php esc_html_e( 'When the site has arrived, click "Move it here". Until then nothing on this site changes.', 'siteferry' ); ?></li>
 							</ol>
 							<div id="siteferry-receive" class="sf-receive"></div>
-							<p class="description"><?php esc_html_e( 'The old site has no SiteFerry, or cannot reach this server? Make a backup there, download it, and use "Upload a backup" here instead.', 'siteferry' ); ?></p>
+							<p class="description"><?php esc_html_e( 'The old site has no SiteFerry, or cannot reach this server? Make a backup there, download it, and use "Restore from a file" here instead.', 'siteferry' ); ?></p>
 						</div>
 					</div>
 
@@ -418,7 +431,7 @@ final class Admin {
 								<thead>
 									<tr>
 										<th scope="col"><?php esc_html_e( 'Role', 'siteferry' ); ?></th>
-										<th scope="col"><?php esc_html_e( 'See backups and activity', 'siteferry' ); ?></th>
+										<th scope="col"><?php esc_html_e( 'See backups and history', 'siteferry' ); ?></th>
 										<th scope="col"><?php esc_html_e( 'Make backups', 'siteferry' ); ?></th>
 										<th scope="col"><?php esc_html_e( 'Restore', 'siteferry' ); ?></th>
 										<th scope="col"><?php esc_html_e( 'Settings', 'siteferry' ); ?></th>
@@ -440,7 +453,7 @@ final class Admin {
 							<ol class="sf-steps">
 								<li><?php esc_html_e( 'SiteFerry copies WordPress\'s files and this site\'s database tables into the subfolder below (the same things a backup leaves out stay out).', 'siteferry' ); ?></li>
 								<li><?php esc_html_e( 'The copy gets its own address, a STAGING badge, and its own copy of your users: sign in there with the same name and password.', 'siteferry' ); ?></li>
-								<li><?php esc_html_e( 'Delete it here when you are done. Copying changes back to the live site comes later.', 'siteferry' ); ?></li>
+								<li><?php esc_html_e( 'Delete it here when you are done. What you change in the copy stays in the copy: make the changes you want to keep on the live site too.', 'siteferry' ); ?></li>
 							</ol>
 							<p class="sf-field">
 								<label for="siteferry-staging-folder"><?php esc_html_e( 'Subfolder', 'siteferry' ); ?></label>
@@ -551,7 +564,7 @@ final class Admin {
 							<label><input type="radio" name="siteferry_restore_what" value="database"> <?php esc_html_e( 'Only the database (posts, pages, settings, users)', 'siteferry' ); ?></label>
 							<label><input type="radio" name="siteferry_restore_what" value="files"> <?php esc_html_e( 'Only the files (plugins, themes, media and the rest of wp-content)', 'siteferry' ); ?></label>
 							<label id="siteferry-restore-what-chosen" hidden><input type="radio" name="siteferry_restore_what" value="chosen"> <span id="siteferry-restore-what-label"></span></label>
-							<span class="description"><?php esc_html_e( 'To restore single plugins, themes, folders or tables, use "Look inside" in the backup\'s menu.', 'siteferry' ); ?></span>
+							<span class="description"><?php esc_html_e( 'To restore single plugins, themes, folders or tables, use "Browse files" in the backup\'s menu.', 'siteferry' ); ?></span>
 						</fieldset>
 						<p class="sf-field" id="siteferry-replace-url-row">
 							<label for="siteferry-replace-url"><?php esc_html_e( 'Site address after restoring', 'siteferry' ); ?></label>
@@ -613,7 +626,7 @@ final class Admin {
 					<summary><?php esc_html_e( 'Moving a site here? Three ways', 'siteferry' ); ?></summary>
 					<ul>
 						<li><?php esc_html_e( 'Straight from the old server, with SiteFerry on both sites: click "Move a site" above and choose "Receive a site here".', 'siteferry' ); ?></li>
-						<li><?php esc_html_e( 'With a backup file: make a backup on the old site with SiteFerry (or a .wpress with All-in-One WP Migration), download it, and click "Upload a backup" here.', 'siteferry' ); ?></li>
+						<li><?php esc_html_e( 'With a backup file: make a backup on the old site with SiteFerry (or a .wpress with All-in-One WP Migration), download it, and click "Restore from a file" here.', 'siteferry' ); ?></li>
 						<li><?php esc_html_e( 'Through a storage: send the backup from the old site to a storage this site has set up too; it shows up in the list above.', 'siteferry' ); ?></li>
 					</ul>
 					<p><?php esc_html_e( 'Then click "Move here" on the backup. SiteFerry checks it, shows what will change, and only then replaces this site\'s content; the addresses are changed to this site\'s.', 'siteferry' ); ?></p>
@@ -624,10 +637,11 @@ final class Admin {
 				<p class="sf-lead"><?php esc_html_e( 'Places SiteFerry can send backups to and fetch them back from. Keys are stored encrypted, are never shown again and are not part of any backup. SiteFerry connects only to the services set up here.', 'siteferry' ); ?></p>
 				<div class="sf-dests">
 					<?php
-					self::render_destination( 's3', 'dashicons-cloud', __( 'S3-compatible storage', 'siteferry' ), __( 'Amazon S3, Backblaze B2, Wasabi, Cloudflare R2, DigitalOcean Spaces, MinIO', 'siteferry' ), array( self::class, 'render_s3' ) );
-					self::render_destination( 'ftp', 'dashicons-networking', __( 'FTP server', 'siteferry' ), __( 'FTPS (encrypted) or plain FTP', 'siteferry' ), array( self::class, 'render_ftp' ) );
+					// The ones most people have, which only need a sign-in, come first.
 					self::render_destination( 'gdrive', 'dashicons-google', __( 'Google Drive', 'siteferry' ), __( 'Sign in with your Google account', 'siteferry' ), array( self::class, 'render_gdrive' ) );
 					self::render_destination( 'dropbox', 'dashicons-cloud-saved', __( 'Dropbox', 'siteferry' ), __( 'Sign in with your Dropbox account', 'siteferry' ), array( self::class, 'render_dropbox' ) );
+					self::render_destination( 's3', 'dashicons-cloud', __( 'S3-compatible storage', 'siteferry' ), __( 'Amazon S3, Backblaze B2, Wasabi, Cloudflare R2, DigitalOcean Spaces, MinIO', 'siteferry' ), array( self::class, 'render_s3' ) );
+					self::render_destination( 'ftp', 'dashicons-networking', __( 'FTP server', 'siteferry' ), __( 'FTPS (encrypted) or plain FTP', 'siteferry' ), array( self::class, 'render_ftp' ) );
 					?>
 				</div>
 			</section>
@@ -635,7 +649,7 @@ final class Admin {
 			<section class="siteferry-panel" data-panel="activity" hidden>
 				<div class="sf-card sf-card-flush">
 					<div class="sf-list-head">
-						<h2 class="sf-card-title"><?php esc_html_e( 'Recent activity', 'siteferry' ); ?></h2>
+						<h2 class="sf-card-title"><?php esc_html_e( 'History', 'siteferry' ); ?></h2>
 						<span class="sf-list-tools">
 							<a class="button sf-quiet sf-quiet-small" id="siteferry-activity-csv" href="<?php echo esc_url( add_query_arg( '_wpnonce', wp_create_nonce( 'wp_rest' ), rest_url( 'siteferry/v1/activity/csv' ) ) ); ?>" download><?php esc_html_e( 'Download CSV', 'siteferry' ); ?></a>
 							<button type="button" class="button sf-quiet sf-quiet-small" id="siteferry-jobs-refresh"><?php esc_html_e( 'Refresh', 'siteferry' ); ?></button>
@@ -780,7 +794,7 @@ final class Admin {
 				</div>
 				<div class="sf-meter" id="siteferry-schedule-meter" aria-live="polite" hidden></div>
 				<p class="description" id="siteferry-schedule-no-storage" hidden>
-					<?php esc_html_e( 'To send scheduled backups to S3, an FTP server, Google Drive or Dropbox, set one up first.', 'siteferry' ); ?>
+					<?php esc_html_e( 'To send scheduled backups to Google Drive, Dropbox, S3 or an FTP server, set one up first.', 'siteferry' ); ?>
 					<a href="#storage" data-goto="storage"><?php esc_html_e( 'Set up storage', 'siteferry' ); ?></a>
 				</p>
 
@@ -828,17 +842,17 @@ final class Admin {
 			</div>
 
 			<div class="sf-before-updates">
-				<h3 class="sf-sub"><?php esc_html_e( 'A backup before updates and risky changes', 'siteferry' ); ?></h3>
+				<h3 class="sf-sub"><?php esc_html_e( 'Safety backups before updates', 'siteferry' ); ?></h3>
 				<p class="description"><?php esc_html_e( 'Separate from the automatic backups above: it works whether they are on or off. It is saved with the same button.', 'siteferry' ); ?></p>
 				<p class="sf-switch"><label><input type="checkbox" name="before_updates"> <strong><?php esc_html_e( 'Back up before WordPress, a plugin or a theme updates', 'siteferry' ); ?></strong></label></p>
 				<p class="description"><?php esc_html_e( 'Just before an update starts: the database and the plugin or theme being updated (the database only for WordPress itself), on this server, tagged "before-update". Restoring it puts those back as they were and leaves the rest of the site alone. If it cannot be made within about two minutes, the update goes ahead without it.', 'siteferry' ); ?></p>
 				<p class="sf-field sf-inline-field">
 					<label for="siteferry-update-retain"><?php esc_html_e( 'Keep the newest', 'siteferry' ); ?></label>
 					<input type="number" class="small-text" id="siteferry-update-retain" name="update_retain" min="1" max="50" step="1" value="3">
-					<span><?php esc_html_e( 'backups made before updates and risky changes', 'siteferry' ); ?></span>
+					<span><?php esc_html_e( 'safety backups', 'siteferry' ); ?></span>
 				</p>
 				<fieldset class="sf-checks sf-before-risky">
-					<legend><?php esc_html_e( 'Before risky changes', 'siteferry' ); ?></legend>
+					<legend><?php esc_html_e( 'Also before these changes', 'siteferry' ); ?></legend>
 					<label><input type="checkbox" name="before_plugin_delete"> <?php esc_html_e( 'Deleting a plugin (the database and that plugin)', 'siteferry' ); ?></label>
 					<label><input type="checkbox" name="before_theme_delete"> <?php esc_html_e( 'Deleting a theme (the database and that theme)', 'siteferry' ); ?></label>
 					<label><input type="checkbox" name="before_theme_switch"> <?php esc_html_e( 'Switching the theme (the database; the theme files stay)', 'siteferry' ); ?></label>
@@ -848,7 +862,7 @@ final class Admin {
 			</div>
 
 			<div class="sf-before-updates sf-recheck">
-				<h3 class="sf-sub"><?php esc_html_e( 'Check stored copies every week', 'siteferry' ); ?></h3>
+				<h3 class="sf-sub"><?php esc_html_e( 'Weekly backup check', 'siteferry' ); ?></h3>
 				<p class="description"><?php esc_html_e( 'Separate from the automatic backups above, and saved with the same button. It runs only when a storage is set up.', 'siteferry' ); ?></p>
 				<p class="sf-switch"><label><input type="checkbox" name="recheck"> <strong><?php esc_html_e( 'Check a few stored copies for damage every week', 'siteferry' ); ?></strong></label></p>
 				<p class="description"><?php esc_html_e( 'Once a week SiteFerry downloads up to two copies from each storage (the ones not checked yet first, newest first) and checks every file against the backup\'s own checksums, in the background. Scheduled backups that should be on a storage but are not are reported too. Damaged or missing copies are emailed (with the email setting above) and marked in red in the backups list.', 'siteferry' ); ?></p>

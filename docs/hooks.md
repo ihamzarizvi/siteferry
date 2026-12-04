@@ -109,7 +109,7 @@ lower-case letters, digits and hyphens, at most 40 characters; an empty result k
 
 `apply_filters( 'siteferry_checklist_items', array $items, ?array $move )`
 
-Extra items for the after-move checklist (SiteFerry page, "Check the site", and
+Extra items for the after-move checklist (SiteFerry page, "Health check", and
 `wp siteferry checklist`). Return a list of arrays with `id` (lower-case letters, digits, `_` or
 `-`, not one of SiteFerry's own), `title`, `state` (`ok`, `info`, `warn` or `fail`) and `detail`
 (one or two plain sentences). Items are shown only; SiteFerry never runs a fix for them. `$move` is

@@ -16,8 +16,8 @@
 	const JOB_NAMES = {
 		export: __( 'A backup', 'siteferry' ),
 		import: __( 'A restore', 'siteferry' ),
-		send: __( 'A transfer to storage', 'siteferry' ),
-		fetch: __( 'A download from storage', 'siteferry' ),
+		send: __( 'A copy to storage', 'siteferry' ),
+		fetch: __( 'A copy from storage', 'siteferry' ),
 		check: __( 'A check of a backup', 'siteferry' ),
 		staging: __( 'A staging copy', 'siteferry' ),
 		'staging-delete': __( 'Deleting the staging copy', 'siteferry' ),
@@ -26,9 +26,9 @@
 	const JOB_TYPES = {
 		export: __( 'Backup', 'siteferry' ),
 		import: __( 'Restore', 'siteferry' ),
-		send: __( 'Send to storage', 'siteferry' ),
-		fetch: __( 'Download from storage', 'siteferry' ),
-		check: __( 'Check of a backup', 'siteferry' ),
+		send: __( 'Copy to storage', 'siteferry' ),
+		fetch: __( 'Copy from storage', 'siteferry' ),
+		check: __( 'Verify backup', 'siteferry' ),
 		staging: __( 'Staging copy', 'siteferry' ),
 		'staging-delete': __( 'Delete staging copy', 'siteferry' ),
 		checklist: __( 'Update addresses (checklist)', 'siteferry' ),
@@ -88,8 +88,10 @@
 		__( 'Saturday', 'siteferry' ),
 	];
 	const TABS = [ 'backups', 'storage', 'activity' ];
-	// Older links to the page still land somewhere sensible.
-	const OLD_TABS = { export: 'backups', import: 'backups', log: 'activity' };
+	// Older links to the page still land somewhere sensible; #history is the History tab.
+	const OLD_TABS = { export: 'backups', import: 'backups', log: 'activity', history: 'activity' };
+	// Drawers of the Backups tab a link can open, such as #schedule from the WordPress menu.
+	const DRAWER_LINKS = { schedule: 'schedule', move: 'move', upload: 'upload', import: 'upload', staging: 'staging', checklist: 'checklist', access: 'access', options: 'options' };
 	let importJob = null;
 	let destinations = [];
 	let localBackups = null;
@@ -277,6 +279,20 @@
 		} catch ( e ) {
 			return words.join( ', ' );
 		}
+	}
+
+	/** "12 plugins and 3 themes", leaving out a count of 0; '' when both are 0. */
+	function samePluginsThemes( plugins, themes ) {
+		const words = [];
+		if ( plugins ) {
+			/* translators: %d: a number of plugins */
+			words.push( sprintf( _n( '%d plugin', '%d plugins', plugins, 'siteferry' ), plugins ) );
+		}
+		if ( themes ) {
+			/* translators: %d: a number of themes */
+			words.push( sprintf( _n( '%d theme', '%d themes', themes, 'siteferry' ), themes ) );
+		}
+		return listOf( words );
 	}
 
 	/** A message above the tabs; success messages go away by themselves. */
@@ -1331,7 +1347,7 @@
 		syncChoicesState();
 	}
 
-	/** Whether the choices in Customize differ from the saved ones. */
+	/** Whether the choices in Backup options differ from the saved ones. */
 	function choicesDirty() {
 		if ( ! choices ) {
 			return false;
@@ -1340,7 +1356,7 @@
 		return Object.keys( now ).some( ( key ) => JSON.stringify( now[ key ] ) !== JSON.stringify( choices[ key ] ) );
 	}
 
-	/** The Save button and the note at the end of Customize. */
+	/** The Save button and the note at the end of Backup options. */
 	function syncChoicesState() {
 		const dirty = choicesDirty();
 		$( 'siteferry-options-save' ).disabled = ! dirty;
@@ -2420,10 +2436,10 @@
 		if ( ! all.length ) {
 			list.replaceChildren(
 				el( 'li', { class: 'sf-empty' }, [
-					el( 'p', { text: loading.length ? __( 'Looking for backups on your storage...', 'siteferry' ) : __( 'No backups yet. Make one now, or upload one to restore it here.', 'siteferry' ) } ),
+					el( 'p', { text: loading.length ? __( 'Looking for backups on your storage...', 'siteferry' ) : __( 'No backups yet. Make one now, or restore one from a backup file.', 'siteferry' ) } ),
 					el( 'p', { class: 'sf-actions sf-empty-actions' }, [
 						button( __( 'Back up now', 'siteferry' ), () => $( 'siteferry-backup-now' ).click(), 'button button-primary' ),
-						button( __( 'Upload a backup', 'siteferry' ), () => toggleDrawer( 'upload', true ), 'button' ),
+						button( __( 'Restore from a file', 'siteferry' ), () => toggleDrawer( 'upload', true ), 'button' ),
 					] ),
 				] )
 			);
@@ -2801,12 +2817,12 @@
 		title.focus();
 	}
 
-	/** The "..." menu of a row: look inside, download, send, check, delete. */
+	/** The "..." menu of a row: browse files, download, copy, verify, delete. */
 	function menu( item ) {
-		const entries = can( 'backup' ) ? [ menuItem( __( 'Edit name and note', 'siteferry' ), () => openEditor( item ) ) ] : [];
+		const entries = can( 'backup' ) ? [ menuItem( __( 'Rename / add note', 'siteferry' ), () => openEditor( item ) ) ] : [];
 		const ready = can( 'backup' ) ? destinations.filter( ( d ) => d.ready ) : [];
 		if ( item.local ) {
-			entries.push( menuItem( __( 'Look inside', 'siteferry' ), () => openContents( item ) ) );
+			entries.push( menuItem( __( 'Browse files', 'siteferry' ), () => openContents( item ) ) );
 			if ( ! item.error && item.format !== 'wpress' && comparable().length > 1 ) {
 				entries.push( menuItem( __( 'Compare with…', 'siteferry' ), () => openCompare( item ) ) );
 			}
@@ -2827,7 +2843,7 @@
 							menuItem(
 								sprintf(
 									/* translators: %s: name of the storage, such as Dropbox */
-									__( 'Send to %s', 'siteferry' ),
+									__( 'Copy to %s', 'siteferry' ),
 									d.short
 								),
 								() => sendTo( d, item.name )
@@ -2839,11 +2855,11 @@
 		item.places.forEach( ( id ) => {
 			const d = destination( id );
 			if ( d && ! item.local && can( 'backup' ) ) {
-				entries.push( menuItem( __( 'Download to this server', 'siteferry' ), () => fetchFrom( d, item.name ) ) );
+				entries.push( menuItem( __( 'Copy to this server', 'siteferry' ), () => fetchFrom( d, item.name ) ) );
 			}
 		} );
 		if ( item.local && can( 'backup' ) ) {
-			entries.push( menuItem( item.places.length ? __( 'Check the copy on this server', 'siteferry' ) : __( 'Check for damage', 'siteferry' ), () => checkCopy( item, 'local' ) ) );
+			entries.push( menuItem( item.places.length ? __( 'Verify the copy on this server', 'siteferry' ) : __( 'Verify backup', 'siteferry' ), () => checkCopy( item, 'local' ) ) );
 		}
 		item.places.forEach( ( id ) => {
 			const d = destination( id );
@@ -2852,7 +2868,7 @@
 					menuItem(
 						sprintf(
 							/* translators: %s: name of the storage, such as Dropbox */
-							__( 'Check the copy on %s', 'siteferry' ),
+							__( 'Verify the copy on %s', 'siteferry' ),
 							d.short
 						),
 						() => checkCopy( item, id )
@@ -3096,7 +3112,74 @@
 		return done.backup;
 	}
 
+	/** Unfinished uploads, each with Discard; choosing the same file again continues one. */
+	function renderUnfinished( list ) {
+		const box = $( 'siteferry-unfinished-uploads' );
+		const unfinished = list || [];
+		box.replaceChildren(
+			...unfinished.map( ( u ) =>
+				el( 'span', { class: 'sf-unfinished' }, [
+					sprintf(
+						/* translators: 1: file name, 2: size uploaded so far, 3: size of the file; sizes such as 12 MB */
+						__( 'Unfinished upload: %1$s (%2$s of %3$s). Choose the same file to continue.', 'siteferry' ),
+						u.name,
+						bytes( u.offset ),
+						bytes( u.size )
+					),
+					' ',
+					button( __( 'Discard', 'siteferry' ), () => discardUpload( u ), 'button-link button-link-delete' ),
+				] )
+			)
+		);
+		box.hidden = ! unfinished.length;
+	}
+
+	async function refreshUnfinished() {
+		try {
+			renderUnfinished( await api( 'GET', 'uploads' ) );
+		} catch ( error ) {}
+	}
+
+	/** Deletes what is already uploaded of an unfinished upload, and this browser's note of it. */
+	async function discardUpload( u ) {
+		const question = sprintf(
+			/* translators: 1: size uploaded so far, such as 170 MB, 2: file name */
+			__( 'Discard the %1$s of %2$s that are already uploaded? Choosing the file again then starts from the beginning.', 'siteferry' ),
+			bytes( u.offset ),
+			u.name
+		);
+		// eslint-disable-next-line no-alert
+		if ( ! window.confirm( question ) ) {
+			return;
+		}
+		try {
+			await api( 'POST', 'uploads/' + encodeURIComponent( u.id ) + '/cancel' );
+		} catch ( error ) {
+			if ( error.status !== 404 ) {
+				/* translators: %s: error message */
+				notice( sprintf( __( 'Could not discard the upload: %s', 'siteferry' ), error.message ), 'error' );
+				return;
+			}
+		}
+		try {
+			Object.keys( window.localStorage )
+				.filter( ( key ) => key.indexOf( 'siteferry.upload.' ) === 0 && store.get( key ) === u.id )
+				.forEach( ( key ) => store.remove( key ) );
+		} catch ( e ) {}
+		await refreshUnfinished();
+	}
+
 	async function uploadChosen( file ) {
+		$( 'siteferry-unfinished-uploads' ).hidden = true; // The upload shows its own progress.
+		try {
+			await uploadAndOpen( file );
+		} finally {
+			refreshUnfinished();
+		}
+	}
+
+	/** Uploads the chosen backup and opens the restore check for it. */
+	async function uploadAndOpen( file ) {
 		const view = progressView( 'siteferry-upload-progress', [ __( 'Your computer', 'siteferry' ), __( 'This server', 'siteferry' ) ] );
 		/* translators: %s: name of the file being uploaded */
 		view.start( sprintf( __( 'Uploading %s...', 'siteferry' ), file.name ) );
@@ -3116,6 +3199,20 @@
 			);
 			await loadLocalBackups();
 			const item = items().find( ( entry ) => entry.name === name );
+			if ( item && ! item.error && ! ( restore && ( restore.phase === 'running' || restore.phase === 'fetch' ) ) ) {
+				// The file was chosen to restore it: straight on to the check and what would change.
+				view.finish( true, __( 'Uploaded and checked', 'siteferry' ), [] );
+				notice(
+					sprintf(
+						/* translators: %s: file name of the uploaded backup */
+						__( '%s is uploaded and kept in the list of backups. Nothing on this site has changed yet.', 'siteferry' ),
+						name
+					),
+					'success'
+				);
+				openRestore( item );
+				return;
+			}
 			const nodes = [
 				el(
 					'p',
@@ -3130,9 +3227,7 @@
 					)
 				),
 			];
-			if ( item && ! item.error ) {
-				nodes.push( el( 'p', { class: 'sf-actions' }, [ button( ours( item ) ? __( 'Restore it', 'siteferry' ) : __( 'Move it here', 'siteferry' ), () => openRestore( item ), 'button button-primary' ) ] ) );
-			} else if ( item && item.error ) {
+			if ( item && item.error ) {
 				nodes.push( el( 'p', { text: item.error } ) );
 			}
 			view.finish( true, __( 'Uploaded and checked', 'siteferry' ), nodes );
@@ -3245,7 +3340,7 @@
 	 */
 	/**
 	 * Opens the restore dialog for a backup. `partial` ({ options, label }) restores only the parts
-	 * ticked in "Look inside".
+	 * ticked in "Browse files".
 	 */
 	function openRestore( item, partial ) {
 		if ( restore && ( restore.phase === 'running' || restore.phase === 'fetch' ) ) {
@@ -3254,7 +3349,7 @@
 			return;
 		}
 		if ( restore && restore.job && restore.phase === 'ready' ) {
-			cancelJob( restore.job.id, restore.job.token );
+			cancelJob( restore.job.id, restore.job.token, true );
 		}
 		closeMenus();
 		toggleDrawer( null );
@@ -3271,7 +3366,7 @@
 		$( 'siteferry-restore-what-chosen' ).hidden = ! partial;
 		$( 'siteferry-restore-what-label' ).textContent = partial
 			? sprintf(
-					/* translators: %s: list of the parts ticked in "Look inside", such as the table wp_posts and the plugin akismet */
+					/* translators: %s: list of the parts ticked in "Browse files", such as the table wp_posts and the plugin akismet */
 					__( 'Only what was ticked: %s', 'siteferry' ),
 					partial.label
 			  )
@@ -3775,7 +3870,7 @@
 		const rolledBack = ! ( job.result && job.result.rollback_errors );
 		view.finish( false, restore.mine ? __( 'The restore did not finish', 'siteferry' ) : __( 'The move did not finish', 'siteferry' ), [
 			el( 'p', { text: job.error } ),
-			el( 'p', { text: rolledBack ? __( 'This site was left as it was before.', 'siteferry' ) : __( 'Putting the previous site back did not fully succeed; see the Activity tab.', 'siteferry' ) } ),
+			el( 'p', { text: rolledBack ? __( 'This site was left as it was before.', 'siteferry' ) : __( 'Putting the previous site back did not fully succeed; see the History tab.', 'siteferry' ) } ),
 			...warningList( job ),
 		] );
 	}
@@ -3965,18 +4060,17 @@
 		if ( preview.content && ! contentChanges ) {
 			notes.push( __( 'The number of posts, pages, media items, users and comments is the same.', 'siteferry' ) );
 		}
-		if ( preview.plugins_same || preview.themes_same ) {
+		const same = samePluginsThemes( preview.plugins_same, preview.themes_same );
+		if ( same ) {
+			const total = ( preview.plugins_same || 0 ) + ( preview.themes_same || 0 );
 			notes.push(
 				sprintf(
 					items.length
-						? /* translators: 1: number of plugins, such as 12 plugins, 2: number of themes, such as 3 themes */
-						  __( 'The other %1$s and %2$s stay as they are.', 'siteferry' )
-						: /* translators: 1: number of plugins, such as 12 plugins, 2: number of themes, such as 3 themes */
-						  __( 'All %1$s and %2$s stay as they are.', 'siteferry' ),
-					/* translators: %d: a number of plugins */
-					sprintf( _n( '%d plugin', '%d plugins', preview.plugins_same, 'siteferry' ), preview.plugins_same ),
-					/* translators: %d: a number of themes */
-					sprintf( _n( '%d theme', '%d themes', preview.themes_same, 'siteferry' ), preview.themes_same )
+						? /* translators: %s: plugins and themes, such as 12 plugins and 3 themes */
+						  _n( 'The other %s stays as it is.', 'The other %s stay as they are.', total, 'siteferry' )
+						: /* translators: %s: plugins and themes, such as 12 plugins and 3 themes */
+						  _n( '%s stays as it is.', 'All %s stay as they are.', total, 'siteferry' ),
+					same
 				)
 			);
 		}
@@ -4042,13 +4136,18 @@
 		restore = null;
 		$( 'siteferry-restore' ).hidden = true;
 		if ( open && open.job && ( open.phase === 'ready' || open.phase === 'check' || open.phase === 'fetch' ) ) {
-			await cancelJob( open.job.id, open.job.token );
+			// Only checked, nothing changed: the restore leaves no entry in History.
+			await cancelJob( open.job.id, open.job.token, true );
 		}
 	}
 
-	async function cancelJob( id, token ) {
+	/**
+	 * Cancels a job. `discard`: a restore that was only checked is removed instead of being listed
+	 * in History as cancelled (the server decides whether it was only checked).
+	 */
+	async function cancelJob( id, token, discard ) {
 		try {
-			await api( 'POST', 'jobs/' + id + '/cancel', { token } );
+			await api( 'POST', 'jobs/' + id + '/cancel', discard ? { token, json: { discard: true } } : { token } );
 		} catch ( error ) {
 			if ( error.status !== 404 ) {
 				/* translators: %s: error message */
@@ -4566,7 +4665,7 @@
 			const password = await askPassword(
 				sprintf(
 					/* translators: %s: name of the backup */
-					__( 'Look inside %s', 'siteferry' ),
+					__( 'Browse files in %s', 'siteferry' ),
 					called( item )
 				),
 				__( 'This backup is protected with a password. Enter it to see what is inside.', 'siteferry' ),
@@ -4873,12 +4972,9 @@
 				el( 'p', {
 					class: 'sf-pv-foot',
 					text: sprintf(
-						/* translators: 1: number of plugins, such as 12 plugins, 2: number of themes, such as 3 themes */
-						__( 'Nothing else differs: %1$s and %2$s are the same.', 'siteferry' ),
-						/* translators: %d: a number of plugins */
-						sprintf( _n( '%d plugin', '%d plugins', diff.plugins_same, 'siteferry' ), diff.plugins_same ),
-						/* translators: %d: a number of themes */
-						sprintf( _n( '%d theme', '%d themes', diff.themes_same, 'siteferry' ), diff.themes_same )
+						/* translators: %s: plugins and themes, such as 12 plugins and 3 themes */
+						_n( 'Nothing else differs: %s is the same.', 'Nothing else differs: %s are the same.', ( diff.plugins_same || 0 ) + ( diff.themes_same || 0 ), 'siteferry' ),
+						samePluginsThemes( diff.plugins_same, diff.themes_same )
 					),
 				} )
 			);
@@ -5893,13 +5989,13 @@
 					? sprintf(
 							/* translators: 1: when the next scheduled backup runs, 2: number of backups that would be deleted */
 							_n( 'After the next scheduled backup (%1$s), %2$d scheduled backup would be deleted:', 'After the next scheduled backup (%1$s), %2$d scheduled backups would be deleted:', data.deleted, 'siteferry' ),
-							when( data.next, true ),
+							upcoming( data.next ),
 							data.deleted
 					  )
 					: sprintf(
 							/* translators: %s: when the next scheduled backup runs */
 							__( 'After the next scheduled backup (%s), all are kept:', 'siteferry' ),
-							when( data.next, true )
+							upcoming( data.next )
 					  ),
 			} ),
 			el(
@@ -5977,12 +6073,93 @@
 		return meter;
 	}
 
+	/** A place a backup is in, by name: "this server" or the storage's short name. */
+	function placeName( place ) {
+		if ( place === 'local' ) {
+			return __( 'this server', 'siteferry' );
+		}
+		const target = destination( place );
+		return target ? target.short : place;
+	}
+
+	/** Opens "Automatic backups" at "Where it goes", with this place's tick box in focus. */
+	function openWhere( place ) {
+		toggleDrawer( 'schedule', true );
+		const box = $( 'siteferry-schedule-where' );
+		const input = box.querySelector( place === 'local' ? 'input[name=keep_local]' : 'input[name=send_to][value="' + CSS.escape( place ) + '"]' );
+		box.scrollIntoView( { block: 'center' } );
+		if ( input ) {
+			input.focus( { preventScroll: true } );
+		}
+	}
+
+	/**
+	 * How safe scheduled backups are, in plain words, with the one step that would help most. Safe
+	 * means the 3-2-1 rule: three copies, on two kinds of storage, one away from this server.
+	 *
+	 * @param {Object} copies The meter of the places the settings send each backup to.
+	 */
+	function protectionLine( copies ) {
+		const places = copies.places || [];
+		const names = places.map( placeName );
+		const spare = destinations.filter( ( d ) => d.ready && places.indexOf( d.id ) === -1 );
+		const line = el( 'span', { class: 'sf-protect' } );
+		line.title = __( 'Safe means three copies, on two kinds of storage, one of them away from this server (the 3-2-1 rule).', 'siteferry' );
+		if ( ! names.length ) {
+			return line;
+		}
+		if ( copies.ok ) {
+			line.appendChild(
+				el( 'span', {
+					class: 'sf-chip is-good',
+					/* translators: %s: where the backups are kept, such as this server, Google Drive and Dropbox */
+					text: sprintf( __( 'Well protected: kept on %s', 'siteferry' ), listOf( names ) ),
+				} )
+			);
+			return line;
+		}
+		let hint;
+		if ( names.length > 1 ) {
+			/* translators: %s: where the backups are kept, such as this server and Dropbox */
+			line.appendChild( el( 'span', { class: 'sf-chip', text: sprintf( __( 'Kept on %s', 'siteferry' ), listOf( names ) ) } ) );
+			hint = __( 'A third copy somewhere else makes them safer.', 'siteferry' );
+		} else {
+			/* translators: %s: where the backups are kept, such as this server or Dropbox */
+			line.appendChild( el( 'span', { class: 'sf-chip is-warn', text: sprintf( __( 'Only on %s', 'siteferry' ), names[ 0 ] ) } ) );
+			hint = copies.one ? __( 'If that storage loses them, there is no other copy.', 'siteferry' ) : __( 'If this server fails or is hacked, the backups are lost with it.', 'siteferry' );
+		}
+		line.appendChild( el( 'span', { class: 'sf-protect-hint', text: hint } ) );
+		let action;
+		if ( spare.length ) {
+			/* translators: %s: name of a storage, such as Google Drive */
+			action = button( sprintf( __( 'Also send them to %s', 'siteferry' ), spare[ 0 ].short ), () => openWhere( spare[ 0 ].id ), 'button-link sf-protect-action' );
+		} else if ( ! copies.one ) {
+			action = button( __( 'Add cloud storage', 'siteferry' ), () => showTab( 'storage' ), 'button-link sf-protect-action' );
+		} else if ( places.indexOf( 'local' ) === -1 ) {
+			action = button( __( 'Keep a copy on this server too', 'siteferry' ), () => openWhere( 'local' ), 'button-link sf-protect-action' );
+		} else {
+			action = button( __( 'Add another storage', 'siteferry' ), () => showTab( 'storage' ), 'button-link sf-protect-action' );
+		}
+		line.appendChild( action );
+		return line;
+	}
+
+	/** What a meter counts, in words: "2 copies", "1 kind of storage", "1 away from this server". */
+	function meterCounts( meter ) {
+		return [
+			sprintf( /* translators: %d: number of copies */ _n( '%d copy', '%d copies', meter.copies, 'siteferry' ), meter.copies ),
+			sprintf( /* translators: %d: number of kinds of storage */ _n( '%d kind of storage', '%d kinds of storage', meter.kinds, 'siteferry' ), meter.kinds ),
+			sprintf( /* translators: %d: number of copies away from this server */ _n( '%d away from this server', '%d away from this server', meter.offsite, 'siteferry' ), meter.offsite ),
+		];
+	}
+
 	/** Three ticks (3 copies, 2 kinds, 1 away), one plain line, and what would complete it. */
 	function meterView( meter, heading ) {
+		const now = meterCounts( meter );
 		const ticks = [
-			[ meter.three, sprintf( /* translators: %d: number of copies */ _n( '%d copy', '%d copies', meter.copies, 'siteferry' ), meter.copies ), __( '3 copies', 'siteferry' ) ],
-			[ meter.two, sprintf( /* translators: %d: number of kinds of storage */ _n( '%d kind of storage', '%d kinds of storage', meter.kinds, 'siteferry' ), meter.kinds ), __( '2 kinds of storage', 'siteferry' ) ],
-			[ meter.one, sprintf( /* translators: %d: number of copies away from this server */ _n( '%d away from this server', '%d away from this server', meter.offsite, 'siteferry' ), meter.offsite ), __( '1 away from this server', 'siteferry' ) ],
+			[ meter.three, now[ 0 ], __( '3 copies', 'siteferry' ) ],
+			[ meter.two, now[ 1 ], __( '2 kinds of storage', 'siteferry' ) ],
+			[ meter.one, now[ 2 ], __( '1 away from this server', 'siteferry' ) ],
 		];
 		const hints = {
 			offsite: __( 'Add a storage away from this server, such as Google Drive, Dropbox, S3 or an FTP server.', 'siteferry' ),
@@ -6001,31 +6178,29 @@
 			el( 'p', {
 				class: 'sf-meter-note',
 				text: meter.ok
-					? __( 'This follows the 3-2-1 rule: if one copy is lost, two others are left, and one of them is away from this server.', 'siteferry' )
+					? __( 'Well protected: if one copy is lost, two others are left, and one of them is away from this server (the 3-2-1 rule).', 'siteferry' )
 					: meter.missing.map( ( key ) => hints[ key ] )[ 0 ],
 			} ),
 		] );
 	}
 
-	/** The 3-2-1 meter in the Schedule panel: for the ticked places, and the newest scheduled backup. */
+	/** The protection meter in Automatic backups: for the ticked places, and the newest scheduled backup. */
 	function renderScheduleMeter() {
 		const box = $( 'siteferry-schedule-meter' );
 		const form = $( 'siteferry-schedule-form' );
 		const places = [ ...( form.elements.keep_local.checked ? [ 'local' ] : [] ), ...Array.from( form.querySelectorAll( 'input[name=send_to]:checked' ) ).map( ( input ) => input.value ) ];
-		const parts = [ meterView( copiesMeter( places ), __( '3-2-1 with these places', 'siteferry' ) ) ];
+		const parts = [ meterView( copiesMeter( places ), __( 'How safe this is', 'siteferry' ) ) ];
 		const newest = schedule && schedule.copies ? schedule.copies.newest : null;
 		if ( newest ) {
 			parts.push(
 				el( 'p', {
 					class: 'description',
 					text: newest.ok
-						? __( 'The newest scheduled backup follows the 3-2-1 rule.', 'siteferry' )
+						? __( 'The newest scheduled backup is well protected.', 'siteferry' )
 						: sprintf(
-								/* translators: 1: number of copies, 2: number of kinds of storage, 3: number away from this server */
-								__( 'The newest scheduled backup: %1$d copies, %2$d kinds of storage, %3$d away from this server.', 'siteferry' ),
-								newest.copies,
-								newest.kinds,
-								newest.offsite
+								/* translators: %s: such as 1 copy, 1 kind of storage and 0 away from this server */
+								__( 'The newest scheduled backup: %s.', 'siteferry' ),
+								listOf( meterCounts( newest ) )
 						  ),
 				} )
 			);
@@ -6200,30 +6375,16 @@
 				);
 			}
 			parts.push( ' ', button( __( 'Change', 'siteferry' ), open, 'button sf-quiet sf-quiet-small' ) );
-			// 3-2-1 at a glance: of the newest scheduled backup, or of what the schedule will make.
-			const copies = schedule.copies ? schedule.copies.newest || schedule.copies.planned : null;
-			if ( copies ) {
-				const done = [ copies.three, copies.two, copies.one ].filter( Boolean ).length;
-				const chip = button(
-					copies.ok
-						? __( '3-2-1 ✓', 'siteferry' )
-						: sprintf(
-								/* translators: %d: how many of the three 3-2-1 conditions are met */
-								__( '3-2-1: %d of 3', 'siteferry' ),
-								done
-						  ),
-					open,
-					'sf-chip sf-chip-button' + ( copies.ok ? ' is-good' : ' is-warn' )
-				);
-				chip.title = __( '3 copies, on 2 kinds of storage, 1 away from this server. Click to change where scheduled backups go.', 'siteferry' );
-				parts.push( ' ', chip );
+			// How safe the backups these settings make are, in plain words, and what would help most.
+			if ( schedule.copies && schedule.copies.planned ) {
+				parts.push( protectionLine( schedule.copies.planned ) );
 			}
 		}
 		if ( s.before_updates ) {
 			parts.push( el( 'span', { class: 'sf-schedule-last', text: __( 'A backup is also made before WordPress, a plugin or a theme updates.', 'siteferry' ) } ) );
 		}
 		if ( s.before_plugin_delete || s.before_theme_delete || s.before_theme_switch ) {
-			parts.push( el( 'span', { class: 'sf-schedule-last', text: __( 'A quick backup is made before a plugin or theme is deleted or the theme is switched (Schedule, Before risky changes).', 'siteferry' ) } ) );
+			parts.push( el( 'span', { class: 'sf-schedule-last', text: __( 'A quick backup is also made before a plugin or theme is deleted or the theme is switched.', 'siteferry' ) } ) );
 		}
 		const last = schedule.last;
 		if ( last ) {
@@ -6617,10 +6778,64 @@
 		if ( window.location.hash !== '#' + name ) {
 			window.history.replaceState( null, '', '#' + name );
 		}
+		markMenu( name );
+	}
+
+	/** The tab a link's hash asks for: a tab, an older name of one, or a drawer's tab; '' for none. */
+	function tabFor( hash ) {
+		if ( DRAWER_LINKS[ hash ] ) {
+			return 'backups';
+		}
+		const tab = OLD_TABS[ hash ] || hash;
+		return TABS.indexOf( tab ) === -1 ? '' : tab;
+	}
+
+	/** Opens the drawer a link's hash asks for (#schedule, #move, ...) and brings it into view. */
+	function openDrawerLink( hash ) {
+		const drawer = DRAWER_LINKS[ hash ];
+		const toggle = drawer ? $( 'siteferry-' + drawer + '-toggle' ) : null;
+		if ( ! toggle || toggle.offsetParent === null ) {
+			return; // Not on this site, or not for this user.
+		}
+		toggleDrawer( drawer, true );
+		const top = toggle.getBoundingClientRect().top;
+		if ( top < 40 || top > window.innerHeight - 120 ) {
+			window.scrollTo( { top: Math.max( 0, top + window.pageYOffset - 60 ) } );
+		}
+		markMenu( hash );
+	}
+
+	/** Shows what a changed hash asks for (the WordPress menu's items link to parts of the page). */
+	function followHash( hash ) {
+		const tab = tabFor( hash );
+		if ( tab ) {
+			showTab( tab );
+			openDrawerLink( hash );
+		}
+	}
+
+	/** Marks the WordPress menu item of this part of the page as the current one. */
+	function markMenu( hash ) {
+		const links = Array.from( document.querySelectorAll( '#toplevel_page_siteferry .wp-submenu a' ) );
+		if ( ! links.length ) {
+			return;
+		}
+		const part = ( OLD_TABS[ hash ] || hash ) === 'activity' ? 'history' : hash;
+		const match = links.find( ( link ) => ( link.getAttribute( 'href' ) || '' ).split( '#' )[ 1 ] === part ) || links.find( ( link ) => ( link.getAttribute( 'href' ) || '' ).indexOf( '#' ) === -1 );
+		links.forEach( ( link ) => {
+			const on = link === match;
+			link.classList.toggle( 'current', on );
+			link.parentElement.classList.toggle( 'current', on );
+			if ( on ) {
+				link.setAttribute( 'aria-current', 'page' );
+			} else {
+				link.removeAttribute( 'aria-current' );
+			}
+		} );
 	}
 
 	/**
-	 * One panel at a time: opening a drawer, Look inside or the restore panel closes the others.
+	 * One panel at a time: opening a drawer, Browse files or the restore panel closes the others.
 	 * A restore that is running (or downloading its backup) stays open.
 	 *
 	 * @param {string} keep 'drawers', 'contents' or 'restore'.
@@ -6646,7 +6861,7 @@
 		}
 	}
 
-	/** Opens or closes Options or Upload a backup (one at a time). */
+	/** Opens or closes one of the drawers (Backup options, Restore from a file, ...), one at a time. */
 	function toggleDrawer( which, force ) {
 		const drawers = {
 			options: [ 'siteferry-export-form', 'siteferry-options-toggle' ],
@@ -6721,7 +6936,7 @@
 								/* translators: 1: a user role, such as Editor, 2: what they may do, such as Restore */
 								_x( '%1$s: %2$s', 'a role and what it may do', 'siteferry' ),
 								role.name,
-								{ view: __( 'See backups and activity', 'siteferry' ), backup: __( 'Make backups', 'siteferry' ), restore: __( 'Restore', 'siteferry' ), settings: __( 'Settings', 'siteferry' ) }[ cap ]
+								{ view: __( 'See backups and history', 'siteferry' ), backup: __( 'Make backups', 'siteferry' ), restore: __( 'Restore', 'siteferry' ), settings: __( 'Settings', 'siteferry' ) }[ cap ]
 							),
 						} ),
 					] )
@@ -7154,26 +7369,7 @@
 		renderUndo( status.undo );
 		renderChecklistCard( status.checklist );
 		$( 'siteferry-review' ).hidden = ! status.review;
-		const unfinished = status.uploads || [];
-		if ( unfinished.length ) {
-			const box = $( 'siteferry-unfinished-uploads' );
-			box.textContent = sprintf(
-				/* translators: %s: comma-separated list of unfinished uploads, such as backup.tar (12 MB of 40 MB) */
-				__( 'Unfinished upload: %s. Choose the same file to continue.', 'siteferry' ),
-				unfinished
-					.map( ( u ) =>
-						sprintf(
-							/* translators: 1: file name, 2: size uploaded so far, 3: size of the file; sizes such as 12 MB */
-							__( '%1$s (%2$s of %3$s)', 'siteferry' ),
-							u.name,
-							bytes( u.offset ),
-							bytes( u.size )
-						)
-					)
-					.join( ', ' )
-			);
-			box.hidden = false;
-		}
+		renderUnfinished( status.uploads );
 		const active = status.active;
 		if ( ! active ) {
 			store.remove( JOB_KEY );
@@ -7464,9 +7660,8 @@
 		}
 
 		const hash = window.location.hash.replace( '#', '' );
-		const asked = OLD_TABS[ hash ] || hash;
 		// Show the page at once; its lists fill in as they load.
-		const early = TABS.indexOf( asked ) === -1 ? 'backups' : asked;
+		const early = tabFor( hash ) || 'backups';
 		document.querySelectorAll( '.siteferry-panel' ).forEach( ( panel ) => {
 			panel.hidden = panel.dataset.panel !== early;
 		} );
@@ -7475,14 +7670,16 @@
 			.then( () => loadSchedule() )
 			.then( () => finishOauth() )
 			.then( ( fromOauth ) => {
-				const first = fromOauth ? 'storage' : TABS.indexOf( asked ) === -1 ? 'backups' : asked;
+				const first = fromOauth ? 'storage' : early;
 				showTab( first );
 				if ( first !== 'backups' ) {
 					loadLocalBackups(); // For the header line and the tab count.
 				}
-				if ( hash === 'import' ) {
-					toggleDrawer( 'upload', true );
+				if ( ! fromOauth ) {
+					openDrawerLink( hash );
 				}
+				// Links to another part of the page (the WordPress menu, #history) work without a reload.
+				window.addEventListener( 'hashchange', () => followHash( window.location.hash.replace( '#', '' ) ) );
 			} );
 		loadTables();
 		checkActiveJob();

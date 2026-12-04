@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       SiteFerry – Backup, Restore & Migration
  * Description:       Back up, restore and migrate WordPress sites: scheduled backups to Google Drive, Dropbox, Amazon S3 and FTP, staging copies and one-click moves to a new host.
- * Version:           0.47.3
+ * Version:           0.48.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Plugin URI:        https://xsofty.com/products/siteferry

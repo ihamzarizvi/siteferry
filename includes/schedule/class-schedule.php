@@ -923,7 +923,7 @@ final class Schedule {
 				$lines[] = sprintf( __( 'Took: %s', 'siteferry' ), human_time_diff( 0, (int) $details['seconds'] ) );
 			}
 			if ( ! empty( $details['warnings'] ) ) {
-				$lines[] = sprintf( /* translators: %d: a number */ __( 'Warnings: %d (see the job log on the Activity tab)', 'siteferry' ), (int) $details['warnings'] );
+				$lines[] = sprintf( /* translators: %d: a number */ __( 'Warnings: %d (see the job log on the History tab)', 'siteferry' ), (int) $details['warnings'] );
 			}
 			if ( ! empty( $details['deleted'] ) ) {
 				/* translators: %s: backup names */
@@ -1034,7 +1034,7 @@ final class Schedule {
 		}
 		$password = self::password();
 		if ( null === $password ) {
-			throw new Job_Exception( __( 'Automatic backups are set to be encrypted, but their password cannot be read (were the WordPress salts changed?). Enter it again in the Schedule panel.', 'siteferry' ), Job_Exception::STEP );
+			throw new Job_Exception( __( 'Automatic backups are set to be encrypted, but their password cannot be read (were the WordPress salts changed?). Enter it again under "Automatic backups".', 'siteferry' ), Job_Exception::STEP );
 		}
 		return $options + array( 'password' => $password );
 	}

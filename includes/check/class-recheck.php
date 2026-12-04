@@ -29,7 +29,7 @@ defined( 'ABSPATH' ) || exit;
  * turn; at most PER_STORAGE per storage and at most the size cap per week (larger ones are
  * skipped and named). Scheduled backups that should be on a storage but are not are reported as
  * missing. A damaged or missing copy is emailed (the schedule's email settings) and shows in
- * red in the backups list; the check itself is a job on the Activity tab.
+ * red in the backups list; the check itself is a job on the History tab.
  *
  * The check jobs run in the background ("background" option): they only read the backups and
  * download into SiteFerry's job folder, so they do not stop a backup or restore from starting.

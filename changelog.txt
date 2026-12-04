@@ -1,6 +1,22 @@
 SiteFerry changelog
 ===================
 
+= 0.48.0 =
+* Clearer names on the Backups tab: "Upload a backup" is now "Restore from a file", "Schedule" is "Automatic backups", "Customize" is "Backup options", "Staging" is "Staging (test copy)", "Check the site" is "Health check" and "Who can use it" is "User access". The Activity tab is now History.
+* A backup's menu: "Browse files" (was Look inside), "Rename / add note", "Copy to <storage>" and "Copy to this server" (were Send to and Download to this server), "Verify backup" and "Verify the copy on <storage>" (were Check for damage and Check the copy on).
+* Automatic backups: "Safety backups before updates" (also before deleting a plugin or theme or switching the theme) and "Weekly backup check" are the new names of their sections.
+* Restore from a file: once the file is uploaded and checked, the restore check opens straight away and shows what would change. Nothing changes until you confirm; the backup stays in the list if you cancel.
+* An unfinished upload has a "Discard" button: it deletes what was uploaded on the server and this browser's note of it.
+* The line under "Back up now" says in plain words how safe the automatic backups are ("Only on this server", "Kept on this server and Dropbox", "Well protected: kept on ...") with the one step that would help most, such as "Add cloud storage" or "Also send them to Google Drive", instead of "3-2-1: 1 of 3". The meter in Automatic backups is headed "How safe this is".
+* The SiteFerry menu in the WordPress sidebar has Backups, Automatic backups, Move a site, Storage and History. Links to a part of the page (#schedule, #move, #storage, #history) open it without a reload, also when only the part after # changes.
+* Storage lists Google Drive and Dropbox first, then S3 and FTP; menus and the schedule list them in the same order.
+* "Move a site" opens on "Receive a site here", where its steps start.
+* Fixed: closing a restore check before "Restore now" no longer adds a cancelled restore to History (the check job is removed).
+* Fixed: History showed the temporary .tar name of a .wpress backup instead of the .wpress file.
+* Fixed: the keep preview in Automatic backups said "today" for a next run tomorrow.
+* Fixed: "All 0 plugins and 3 themes" and "1 copies, 1 kinds of storage" in some texts.
+* Staging: no more "Copying changes back to the live site comes later"; the steps say that changes made in the copy stay there.
+
 = 0.47.3 =
 * Uploading a backup works on hosts whose firewall (ModSecurity, Imunify360, Cloudflare and others) refused part of the file with "HTTP 403": each piece is now scrambled with a random key on the way and checked on arrival. An upload that stopped can continue where it stopped.
 * A clearer message when a firewall in front of the site refuses an upload.
