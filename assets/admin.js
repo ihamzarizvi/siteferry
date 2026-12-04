@@ -509,7 +509,7 @@
 				el( 'li', {
 					text: sprintf(
 						/* translators: %d: number of further warnings not shown */
-						_n( '... and %d more (see the Log tab).', '... and %d more (see the Log tab).', more, 'siteferry' ),
+						_n( '... and %d more (see the log in History).', '... and %d more (see the log in History).', more, 'siteferry' ),
 						more
 					),
 				} )
@@ -3795,6 +3795,7 @@
 			return;
 		}
 		store.remove( JOB_KEY );
+		$( 'siteferry-inspection-warnings' ).replaceChildren(); // The job's own warnings, shown below, include the check's.
 		$( 'siteferry-import-cancel' ).textContent = __( 'Close', 'siteferry' );
 		$( 'siteferry-import-cancel' ).hidden = false;
 		$( 'siteferry-confirm' ).hidden = true;
@@ -3867,12 +3868,73 @@
 			return;
 		}
 		restore.phase = 'failed';
+		showImportFailure( view, job, restore.mine );
+	}
+
+	/** A restore that stopped: why, whether the site is as it was, and what to do if it is not. */
+	function showImportFailure( view, job, mine, retried ) {
 		const rolledBack = ! ( job.result && job.result.rollback_errors );
-		view.finish( false, restore.mine ? __( 'The restore did not finish', 'siteferry' ) : __( 'The move did not finish', 'siteferry' ), [
-			el( 'p', { text: job.error } ),
-			el( 'p', { text: rolledBack ? __( 'This site was left as it was before.', 'siteferry' ) : __( 'Putting the previous site back did not fully succeed; see the History tab.', 'siteferry' ) } ),
-			...warningList( job ),
-		] );
+		let state;
+		if ( rolledBack ) {
+			state = [ el( 'p', { text: retried ? __( 'Everything is back: this site is as it was before the restore.', 'siteferry' ) : __( 'This site was left as it was before.', 'siteferry' ) } ) ];
+		} else {
+			state = [ el( 'p', { text: __( 'Putting the previous site back did not fully succeed.', 'siteferry' ) } ), ...rollbackLeft( job, ( updated ) => showImportFailure( view, updated, mine, true ) ) ];
+		}
+		view.finish( false, mine ? __( 'The restore did not finish', 'siteferry' ) : __( 'The move did not finish', 'siteferry' ), [ el( 'p', { text: job.error } ), ...state, ...warningList( job ) ] );
+	}
+
+	/**
+	 * What a failed restore could not put back (a program kept a file open), where this site's
+	 * own copy is, and a button to try again. `after` gets the job as it is afterwards.
+	 */
+	function rollbackLeft( job, after ) {
+		const left = ( job.result && job.result.rollback_left ) || [];
+		const parts = [];
+		if ( left.length ) {
+			parts.push( el( 'p', { text: __( 'Not back as it was:', 'siteferry' ) } ) );
+			parts.push(
+				el(
+					'ul',
+					{ class: 'sf-warnings' },
+					left.map( ( item ) =>
+						el( 'li', {
+							text: item.kept
+								? sprintf(
+										/* translators: 1: a folder, such as wp-content/plugins/akismet, 2: the folder where this site's own copy is kept */
+										__( '%1$s: the copy from the backup is in its place. This site\'s own copy is kept in %2$s.', 'siteferry' ),
+										item.path,
+										item.kept
+								  )
+								: sprintf(
+										/* translators: %s: a folder, such as wp-content/plugins/akismet */
+										__( '%s: from the backup; this site did not have it.', 'siteferry' ),
+										item.path
+								  ),
+						} )
+					)
+				)
+			);
+		}
+		const again = button(
+			__( 'Try again', 'siteferry' ),
+			async () => {
+				again.disabled = true;
+				again.textContent = __( 'Putting things back...', 'siteferry' );
+				try {
+					after( await api( 'POST', 'jobs/' + job.id + '/rollback' ) );
+				} catch ( error ) {
+					again.disabled = false;
+					again.textContent = __( 'Try again', 'siteferry' );
+					notice( error.message, 'error' );
+				}
+			},
+			'button button-primary'
+		);
+		parts.push( el( 'p', { text: __( 'Usually a program had a file in it open, such as an editor, File Explorer or a virus scan. Close it, then try again.', 'siteferry' ) } ) );
+		if ( can( 'restore' ) ) {
+			parts.push( el( 'p', { class: 'sf-actions' }, [ again ] ) );
+		}
+		return parts;
 	}
 
 	/** The check's findings, and whether this is the same site or a move (decided by the backup itself). */
@@ -6721,6 +6783,21 @@
 				const view = button( __( 'View log', 'siteferry' ), () => toggleLog( row, job.id, view ), 'button sf-quiet' );
 				// A backup made to move this site is a move, not a backup.
 				const moving = job.type === 'export' && job.step && ( job.step.names || [] ).indexOf( 'move.send' ) !== -1;
+				// A restore whose rollback could not put everything back: what is not back, and Try again.
+				const unfinished =
+					job.type === 'import' && job.status === 'failed' && job.result && job.result.rollback_errors
+						? el(
+								'div',
+								{ class: 'sf-job-left' },
+								rollbackLeft( job, ( updated ) => {
+									notice(
+										updated.result && updated.result.rollback_errors ? __( 'Still not everything is back. See what is left in History.', 'siteferry' ) : __( 'Everything is back: this site is as it was before the restore.', 'siteferry' ),
+										updated.result && updated.result.rollback_errors ? 'error' : 'success'
+									);
+									loadJobs();
+								} )
+						  )
+						: null;
 				row.append(
 					el( 'span', { class: 'sf-job-when', text: date( job.created ) } ),
 					el( 'div', { class: 'sf-job-what' }, [
@@ -6728,6 +6805,7 @@
 						el( 'span', { class: 'sf-chip ' + tone, text: label } ),
 						el( 'span', { class: 'sf-job-detail', text: job.error || ( job.progress && job.progress.message ) || '' } ),
 						...( job.backup ? [ el( 'span', { class: 'sf-job-backup', text: job.backup } ) ] : [] ),
+						...( unfinished ? [ unfinished ] : [] ),
 					] ),
 					el( 'div', { class: 'sf-row-actions' }, [ view ] )
 				);

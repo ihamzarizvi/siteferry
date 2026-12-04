@@ -97,6 +97,7 @@ Sf_Test::run(
 			'backups'        => 'view',
 			'activity_csv'   => 'view',
 			'cancel'         => 'stop',
+			'retry_rollback' => 'restore',
 			'confirm'        => 'confirm',
 			'move_chunk'     => 'key',
 			'fix_checklist'  => 'fix',

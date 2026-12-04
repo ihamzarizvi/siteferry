@@ -2148,6 +2148,28 @@
 	overflow-wrap: anywhere;
 }
 
+/* A restore that could not put everything back: what is left, and Try again. */
+.sf-job-left {
+	margin-top: 8px;
+	padding: 8px 12px;
+	border-left: 3px solid var(--sf-port);
+	background: var(--sf-port-wash);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.sf-job-left p {
+	margin: 0 0 6px;
+}
+
+.sf-job-left .sf-warnings {
+	margin: 0 0 6px;
+}
+
+.sf-job-left .sf-actions {
+	margin: 0;
+}
+
 .sf-log {
 	grid-column: 1 / -1;
 	max-height: 420px;

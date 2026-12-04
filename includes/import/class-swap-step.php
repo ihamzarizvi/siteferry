@@ -24,18 +24,32 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Under maintenance mode, in one request:
  *
- * 1. copies SiteFerry's own settings into the imported options and keeps SiteFerry active;
- * 2. swaps the tables with one RENAME TABLE statement (atomic): each live table that the backup
+ * 1. moves every live item the backup replaces (or the media it does not have) aside, before
+ *    anything else changes (journalled). On Windows a folder cannot be moved while a program has
+ *    a file in it open: each move is tried again for a few seconds, and if one stays in use,
+ *    everything moved so far goes straight back, maintenance mode ends and the step waits for
+ *    the program (the next slice tries again, for up to WAIT_LIMIT) with the site unchanged;
+ * 2. copies SiteFerry's own settings into the imported options and keeps SiteFerry active;
+ * 3. swaps the tables with one RENAME TABLE statement (atomic): each live table that the backup
  *    replaces becomes <old prefix><name>, each temporary table takes its place. Live tables the
  *    backup does not contain are left alone;
- * 3. moves the staged files into place, moving replaced items aside first (journalled);
- * 4. checks the result, clears caches and rewrite rules, and leaves maintenance mode.
+ * 4. moves the staged files into place (journalled);
+ * 5. checks the result, clears caches and rewrite rules, and leaves maintenance mode.
  *
- * Any failure triggers Rollback, which reverses the moves and the renames.
+ * Any failure after step 1 triggers Rollback, which reverses the moves and the renames.
  */
 final class Swap_Step implements Step {
 
 	const JOURNAL = 'swap.journal';
+
+	/** Seconds to keep trying to move a live item aside before putting everything back and waiting. */
+	const ASIDE_PATIENCE = 3.0;
+
+	/** Seconds to keep trying to move a staged item into place. */
+	const MOVE_PATIENCE = 10.0;
+
+	/** Seconds to wait, over several slices, for a program to let go of a folder before giving up. */
+	const WAIT_LIMIT = 180;
 
 	/**
 	 * {@inheritDoc}
@@ -51,22 +65,43 @@ final class Swap_Step implements Step {
 		if ( ! empty( $state['done'] ) ) {
 			return true;
 		}
+		self::more_time();
 
 		$site    = $job->option( 'site' );
 		$inspect = $job->state( 'inspect' );
 		$temp    = (string) $job->option( 'temp_prefix' );
 		$old     = (string) $job->option( 'old_prefix' );
 		$live    = (string) $site['prefix'];
+		$first   = empty( $state['waiting'] );
+		$plan    = $this->plan( $job, $site, $inspect, $first );
 
 		Maintenance::enable();
-		$state = array(
-			'started' => true,
-			'done'    => false,
-			'tables'  => array(),
+		$state = array_merge(
+			$state,
+			array(
+				'started' => true,
+				'done'    => false,
+				'tables'  => array(),
+			)
 		);
 		$job->set_state( 'swap', $state );
 		$job->save();
-		$job->log( 'info', 'Maintenance mode on; swapping tables and files.' );
+		if ( $first ) {
+			$job->log( 'info', 'Maintenance mode on; swapping tables and files.' );
+		}
+
+		// 1. What the backup replaces goes aside before anything else changes.
+		$rollback = self::rollback_folder( $job );
+		$journal  = new Journal( $job->path( self::JOURNAL ) );
+		$busy     = $this->set_aside( $plan, $journal, $rollback );
+		if ( null !== $busy ) {
+			return $this->wait( $job, $state, $busy[0], $busy[1], $site );
+		}
+		if ( ! $first ) {
+			$job->log( 'info', 'The folder is free again; swapping tables and files.' );
+		}
+		unset( $state['waiting'] );
+		$job->set_state( 'swap', $state );
 
 		// SiteFerry's settings travel into the imported options table, when there is one (a partial
 		// restore may leave the options, or the whole database, as they are).
@@ -76,7 +111,7 @@ final class Swap_Step implements Step {
 		}
 		$this->keep_network_activation( $wpdb, $temp, $loaded, (bool) $job->option( 'own_network', false ) );
 
-		// 2. Tables.
+		// 3. Tables.
 		$existing = array_flip( Raw_Query::column( $wpdb, 'SHOW TABLES LIKE ' . Raw_Query::quote( $wpdb, addcslashes( $live, '_%\\' ) . '%' ) ) );
 		$renames  = array();
 		foreach ( $loaded as $table ) {
@@ -111,15 +146,21 @@ final class Swap_Step implements Step {
 		}
 		$job->log( 'info', sprintf( 'Tables swapped (%d).', count( $state['tables'] ) ) );
 
-		// 3. Files.
-		$moved = $this->move_files( $job, $site, $inspect );
+		// 4. Files: the staged items go into place.
+		$moved = 0;
+		foreach ( $plan as $move ) {
+			if ( null !== $move[0] ) {
+				$this->move( $move[0], $move[1], $journal, $rollback );
+				++$moved;
+			}
+		}
 		$job->log( 'info', sprintf( 'Files moved into place (%d items).', $moved ) );
 
 		if ( defined( 'SITEFERRY_TEST_FAIL_AFTER_SWAP' ) && SITEFERRY_TEST_FAIL_AFTER_SWAP ) {
 			throw new Job_Exception( __( 'Simulated failure after the swap (test).', 'siteferry' ), Job_Exception::STEP );
 		}
 
-		// 4. Check, clean caches, reopen the site.
+		// 5. Check, clean caches, reopen the site.
 		$home = Raw_Query::column( $wpdb, 'SELECT option_value FROM ' . Sql::identifier( $live . 'options' ) . " WHERE option_name = 'home'" );
 		if ( ! isset( $home[0] ) || untrailingslashit( (string) $home[0] ) !== untrailingslashit( (string) $inspect['target']['home'] ) ) {
 			throw new Job_Exception( __( 'After the swap the site address is not the expected one; rolling back.', 'siteferry' ), Job_Exception::STEP );
@@ -220,7 +261,73 @@ final class Swap_Step implements Step {
 	}
 
 	/**
-	 * Moves the staged wp-content items into place.
+	 * Puts back what went aside, reopens the site and waits for the program that has a folder
+	 * open: the next slice tries again. After WAIT_LIMIT, or at once where waiting cannot help
+	 * (not Windows), the restore stops with the site unchanged.
+	 *
+	 * @param Job       $job   The job.
+	 * @param array     $state Swap state.
+	 * @param string    $path  The live item that could not be moved aside.
+	 * @param Throwable $error Why.
+	 * @param array     $site  This site's facts.
+	 * @throws Job_Exception When it is time to give up, or if something cannot be put back (then
+	 *                       the runner's rollback tries again).
+	 */
+	private function wait( Job $job, array $state, string $path, \Throwable $error, array $site ): bool {
+		Rollback::put_back( $job );
+		$waiting          = isset( $state['waiting']['since'] );
+		$since            = $waiting ? (int) $state['waiting']['since'] : time();
+		$state['started'] = false;
+		$state['waiting'] = array(
+			'since' => $since,
+			'item'  => $path,
+		);
+		$job->set_state( 'swap', $state );
+		$job->save();
+		Maintenance::disable();
+		$shown = self::shown( $path, $site );
+		if ( PHP_OS_FAMILY !== 'Windows' ) {
+			throw new Job_Exception( $error->getMessage() . ' ' . __( 'Nothing on this site was changed.', 'siteferry' ), Job_Exception::STEP );
+		}
+		if ( time() - $since >= self::WAIT_LIMIT ) {
+			throw new Job_Exception( sprintf( /* translators: %s: a folder, such as wp-content/themes/mytheme */ __( '%s stayed in use by another program, so nothing on this site was changed. Close the program that has it open, such as an editor, File Explorer or a terminal, and restore again.', 'siteferry' ), $shown ), Job_Exception::STEP );
+		}
+		if ( ! $waiting ) {
+			$job->log( 'warning', sprintf( '%s is in use by another program (%s). Everything was put back; waiting for it.', $shown, $error->getMessage() ) );
+		}
+		$job->set_progress( sprintf( /* translators: %s: a folder, such as wp-content/themes/mytheme */ __( 'Waiting for %s: another program has it open, such as an editor, File Explorer, a terminal or a virus scan. Close it and the restore goes on by itself. Nothing on this site has changed yet.', 'siteferry' ), $shown ) );
+		usleep( 2000000 ); // A pause with the site open, before the next slice tries again.
+		return false;
+	}
+
+	/**
+	 * Moves aside every live item the plan replaces or removes.
+	 *
+	 * @param array<int,array{0:?string,1:string}> $plan     The moves.
+	 * @param Journal                              $journal  Journal.
+	 * @param string                               $rollback Rollback folder.
+	 * @return array{0:string,1:Throwable}|null The item a program keeps open and why, or null when all went aside.
+	 */
+	private function set_aside( array $plan, Journal $journal, string $rollback ): ?array {
+		foreach ( $plan as $move ) {
+			$to = $move[1];
+			if ( ! file_exists( $to ) && ! is_link( $to ) ) {
+				continue;
+			}
+			$aside = $rollback . '/' . sprintf( '%05d', $journal->count() ) . '-' . basename( $to );
+			try {
+				self::rename( $to, $aside, self::ASIDE_PATIENCE );
+			} catch ( Job_Exception $e ) {
+				return array( $to, $e );
+			}
+			$journal->add( 'backup', $to, $aside );
+		}
+		return null;
+	}
+
+	/**
+	 * The moves of this restore: each staged wp-content item with the live path it goes to, and
+	 * live items that only go aside ([null, path]: media the backup does not have).
 	 *
 	 * Plugins, themes and (if chosen) must-use plugins are moved one by one, so SiteFerry itself
 	 * and items the backup does not contain stay. The media folder is replaced item by item: what
@@ -231,18 +338,14 @@ final class Swap_Step implements Step {
 	 * @param Job   $job     The job.
 	 * @param array $site    This site's facts.
 	 * @param array $inspect Inspection state.
-	 * @return int Items moved into place.
+	 * @param bool  $note    Whether to log what is left out (once, not on every try).
+	 * @return array<int,array{0:?string,1:string}>
 	 */
-	private function move_files( Job $job, array $site, array $inspect ): int {
+	private function plan( Job $job, array $site, array $inspect, bool $note ): array {
 		$staged = Extract_Step::staging( $job ) . '/wp-content';
 		if ( ! is_dir( $staged ) ) {
-			return 0;
+			return array();
 		}
-		$rollback = $job->path( 'rollback' );
-		if ( ! is_dir( $rollback ) && ! mkdir( $rollback, 0755, true ) && ! is_dir( $rollback ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
-			throw new Job_Exception( __( 'Cannot create the rollback folder.', 'siteferry' ), Job_Exception::STEP );
-		}
-		$journal = new Journal( $job->path( self::JOURNAL ) );
 
 		$source_content = (string) $inspect['source']['wp_content_dir'];
 		$groups         = array(
@@ -256,7 +359,7 @@ final class Swap_Step implements Step {
 		$skip_plugins = array( (string) $job->option( 'own_folder' ), 'siteferry' );
 		$plugins_name = self::relative( (string) $inspect['plugins'], $source_content, 'plugins' );
 		$uploads_name = self::relative( (string) $inspect['source']['uploads_dir'], $source_content, 'uploads' );
-		$moved        = 0;
+		$moves        = array();
 
 		foreach ( self::entries( $staged ) as $name ) {
 			$from = $staged . '/' . $name;
@@ -264,74 +367,69 @@ final class Swap_Step implements Step {
 				continue;
 			}
 			if ( 'mu-plugins' === $name && ! $job->option( 'include_mu_plugins' ) ) {
-				$job->log( 'info', 'Must-use plugins in the backup were not copied (not chosen).' );
+				if ( $note ) {
+					$job->log( 'info', 'Must-use plugins in the backup were not copied (not chosen).' );
+				}
 				continue;
 			}
 			if ( in_array( $name, Import::DROP_INS, true ) && ! $job->option( 'include_drop_ins' ) ) {
-				$job->warn( sprintf( /* translators: %s: a file or backup name */ __( 'The drop-in wp-content/%s was not copied; it is tied to the old server. Copy it yourself if this server needs it.', 'siteferry' ), $name ) );
+				if ( $note ) {
+					$job->warn( sprintf( /* translators: %s: a file or backup name */ __( 'The drop-in wp-content/%s was not copied; it is tied to the old server. Copy it yourself if this server needs it.', 'siteferry' ), $name ) );
+				}
 				continue;
 			}
 			if ( isset( $groups[ $name ] ) ) {
 				list( $into, $each ) = $groups[ $name ];
 				if ( $name === $uploads_name ) {
-					$moved += $this->move_uploads( $from, $into, $journal, $rollback );
+					$moves = array_merge( $moves, $this->plan_uploads( $from, $into ) );
 					continue;
 				}
 				if ( ! $each ) {
-					$this->move( $from, $into, $journal, $rollback );
-					++$moved;
+					$moves[] = array( $from, $into );
 					continue;
 				}
 				foreach ( self::entries( $from ) as $entry ) {
 					if ( $name === $plugins_name && in_array( $entry, $skip_plugins, true ) ) {
 						continue;
 					}
-					$this->move( $from . '/' . $entry, $into . '/' . $entry, $journal, $rollback );
-					++$moved;
+					$moves[] = array( $from . '/' . $entry, $into . '/' . $entry );
 				}
 				continue;
 			}
-			$this->move( $from, $site['wp_content_dir'] . '/' . $name, $journal, $rollback );
-			++$moved;
+			$moves[] = array( $from, $site['wp_content_dir'] . '/' . $name );
 		}
-		return $moved;
+		return $moves;
 	}
 
 	/**
-	 * Replaces the media folder item by item. SiteFerry's storage folders stay (this job's files
-	 * are in one of them); every other item the backup does not have goes aside.
+	 * The media folder is replaced item by item. SiteFerry's storage folders stay (this job's
+	 * files are in one of them); every other item the backup does not have goes aside.
 	 *
-	 * @param string  $from     Staged media folder.
-	 * @param string  $into     Live media folder.
-	 * @param Journal $journal  Journal.
-	 * @param string  $rollback Rollback folder.
-	 * @return int Items moved.
+	 * @param string $from Staged media folder.
+	 * @param string $into Live media folder.
+	 * @return array<int,array{0:?string,1:string}>
 	 */
-	private function move_uploads( string $from, string $into, Journal $journal, string $rollback ): int {
-		$moved  = 0;
+	private function plan_uploads( string $from, string $into ): array {
+		$moves  = array();
 		$staged = array();
 		foreach ( self::entries( $from ) as $entry ) {
 			if ( 0 === strpos( $entry, 'siteferry-' ) ) {
 				continue;
 			}
 			$staged[ $entry ] = true;
-			$this->move( $from . '/' . $entry, $into . '/' . $entry, $journal, $rollback );
-			++$moved;
+			$moves[]          = array( $from . '/' . $entry, $into . '/' . $entry );
 		}
 		foreach ( self::entries( $into ) as $entry ) {
 			if ( isset( $staged[ $entry ] ) || preg_match( Storage::NAME_PATTERN, $entry ) ) {
 				continue;
 			}
-			$aside = $rollback . '/' . sprintf( '%05d', $journal->count() ) . '-' . $entry;
-			self::rename( $into . '/' . $entry, $aside );
-			$journal->add( 'backup', $into . '/' . $entry, $aside );
-			++$moved;
+			$moves[] = array( null, $into . '/' . $entry );
 		}
-		return $moved;
+		return $moves;
 	}
 
 	/**
-	 * Moves one item into place, moving any existing item aside first.
+	 * Moves one item into place, moving any existing item aside first (normally done already).
 	 *
 	 * @param string  $from     Staged path.
 	 * @param string  $to       Live path.
@@ -342,33 +440,89 @@ final class Swap_Step implements Step {
 	private function move( string $from, string $to, Journal $journal, string $rollback ): void {
 		if ( file_exists( $to ) || is_link( $to ) ) {
 			$aside = $rollback . '/' . sprintf( '%05d', $journal->count() ) . '-' . basename( $to );
-			self::rename( $to, $aside );
+			self::rename( $to, $aside, self::MOVE_PATIENCE );
 			$journal->add( 'backup', $to, $aside );
 		}
 		$parent = dirname( $to );
 		if ( ! is_dir( $parent ) && ! mkdir( $parent, 0755, true ) && ! is_dir( $parent ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
 			throw new Job_Exception( sprintf( /* translators: %s: parent */ __( 'Cannot create the folder %s.', 'siteferry' ), $parent ), Job_Exception::STEP );
 		}
-		self::rename( $from, $to );
+		self::rename( $from, $to, self::MOVE_PATIENCE );
 		$journal->add( 'install', $from, $to );
 	}
 
 	/**
-	 * Renames or throws.
+	 * Renames, trying again for a while, or throws. On Windows a folder cannot be renamed while a
+	 * program has a file in it open: a virus scanner or search indexer looking at new files, a
+	 * request that was already loading a plugin when maintenance mode began, an editor or File
+	 * Explorer. The first ones let go within moments.
 	 *
-	 * @param string $from From.
-	 * @param string $to   To.
+	 * @param string $from     From.
+	 * @param string $to       To.
+	 * @param float  $patience Seconds to keep trying.
 	 * @throws Job_Exception On failure.
 	 */
-	public static function rename( string $from, string $to ): void {
-		$done = Io::quiet(
-			static function () use ( $from, $to ) {
-				return rename( $from, $to ); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename
+	public static function rename( string $from, string $to, float $patience = 0.0 ): void {
+		$until = microtime( true ) + $patience;
+		$pause = 50000; // Microseconds, doubled after each try up to one second.
+		for ( ;; ) {
+			$done = Io::quiet(
+				static function () use ( $from, $to ) {
+					return rename( $from, $to ); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename
+				}
+			);
+			if ( $done ) {
+				return;
+			}
+			clearstatcache();
+			if ( microtime( true ) + $pause / 1000000 > $until || ( ! file_exists( $from ) && ! is_link( $from ) ) ) {
+				break;
+			}
+			usleep( $pause );
+			$pause = min( 1000000, $pause * 2 );
+		}
+		throw new Job_Exception( sprintf( /* translators: 1: a folder path, 2: a folder path */ __( 'Cannot move %1$s to %2$s (a file inside may be in use).', 'siteferry' ), $from, $to ), Job_Exception::STEP );
+	}
+
+	/**
+	 * Gives this request time to wait for programs that keep files open (on Windows the time
+	 * limit counts waiting too).
+	 */
+	public static function more_time(): void {
+		Io::quiet(
+			static function () {
+				return set_time_limit( 300 ); // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- moving folders may wait for a program to let go of them.
 			}
 		);
-		if ( ! $done ) {
-			throw new Job_Exception( sprintf( /* translators: 1: a folder path, 2: a folder path */ __( 'Cannot move %1$s to %2$s (a file inside may be in use).', 'siteferry' ), $from, $to ), Job_Exception::STEP );
+	}
+
+	/**
+	 * The job's rollback folder, created if needed.
+	 *
+	 * @param Job $job The job.
+	 * @throws Job_Exception If it cannot be created.
+	 */
+	private static function rollback_folder( Job $job ): string {
+		$rollback = $job->path( 'rollback' );
+		if ( ! is_dir( $rollback ) && ! mkdir( $rollback, 0755, true ) && ! is_dir( $rollback ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+			throw new Job_Exception( __( 'Cannot create the rollback folder.', 'siteferry' ), Job_Exception::STEP );
 		}
+		return $rollback;
+	}
+
+	/**
+	 * A live path as people know it: "wp-content/themes/mytheme".
+	 *
+	 * @param string $path Absolute path.
+	 * @param array  $site This site's facts.
+	 */
+	public static function shown( string $path, array $site ): string {
+		$path    = str_replace( '\\', '/', $path );
+		$content = rtrim( str_replace( '\\', '/', (string) ( $site['wp_content_dir'] ?? '' ) ), '/' );
+		if ( '' !== $content && 0 === strpos( $path, $content . '/' ) ) {
+			return basename( $content ) . '/' . substr( $path, strlen( $content ) + 1 );
+		}
+		return $path;
 	}
 
 	/**

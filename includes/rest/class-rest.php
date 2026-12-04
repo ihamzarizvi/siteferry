@@ -119,6 +119,7 @@ final class Rest {
 			array( '/jobs/' . self::ID . '/run', WP_REST_Server::CREATABLE, 'run', $job ),
 			array( '/jobs/' . self::ID . '/confirm', WP_REST_Server::CREATABLE, 'confirm', $confirm ),
 			array( '/jobs/' . self::ID . '/cancel', WP_REST_Server::CREATABLE, 'cancel', $stop ),
+			array( '/jobs/' . self::ID . '/rollback', WP_REST_Server::CREATABLE, 'retry_rollback', $restore ),
 			array( '/jobs/' . self::ID . '/log', WP_REST_Server::READABLE, 'log', $view ),
 			array( '/uploads', WP_REST_Server::READABLE, 'uploads', $backup ),
 			array( '/uploads/new', WP_REST_Server::CREATABLE, 'start_upload', $backup ),
@@ -1162,6 +1163,18 @@ final class Rest {
 			$summary['discarded'] = true;
 		}
 		return $summary;
+	}
+
+	/**
+	 * Tries again to put back what a failed restore could not put back (a program kept a file
+	 * open), and says what is still not back.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public static function retry_rollback( WP_REST_Request $request ): array {
+		$job = self::load_job( $request );
+		\SiteFerry\Import\Rollback::retry( $job );
+		return $job->summary();
 	}
 
 	/**

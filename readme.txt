@@ -4,7 +4,7 @@ Tags: backup, migration, restore, google drive, cloud backup
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 7.1
-Stable tag: 0.48.0
+Stable tag: 0.48.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -181,6 +181,11 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 8. After a move or restore, check the site for common problems, with fixes you run with one click.
 
 == Changelog ==
+
+= 0.48.1 =
+* Restores on Windows: a restore no longer stops with "a file inside may be in use" because its own progress display had the active theme or a plugin open while folders were being swapped. Each folder move is also tried again for a few seconds.
+* Everything the restore replaces is moved aside first, before the database or any file changes. If a program keeps a folder open (an editor, File Explorer, a terminal or a virus scan), everything goes straight back, the site stays as it was, and the restore says which folder it is waiting for and goes on by itself once it is closed (for up to 3 minutes).
+* If a restore could not put everything back, it now says which folders are not back and where this site's own copy is, with a "Try again" button (also on the History tab).
 
 = 0.48.0 =
 * Clearer names: "Restore from a file", "Automatic backups", "Backup options", "Health check", "User access" and "History"; in a backup's menu "Browse files", "Copy to ..." and "Verify backup".

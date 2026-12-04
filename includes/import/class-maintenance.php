@@ -18,10 +18,12 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Writes and removes .maintenance in WordPress's folder, where WordPress looks for it.
  *
- * Visitors see WordPress's maintenance message while tables and files are swapped. Requests that
- * carry the X-SiteFerry-Job header (the import page's own requests) are let through, so the job
- * can continue or roll back. WordPress itself ignores the file after ten minutes, so a crashed
- * request cannot keep the site offline.
+ * Visitors see WordPress's maintenance message while tables and files are swapped. POST requests
+ * that carry the X-SiteFerry-Job header (the import page running, confirming or cancelling the
+ * job) are let through, so the job can continue or roll back. Its progress reads (GET) are not:
+ * every request that gets through loads the active plugins and theme, and on Windows a folder
+ * cannot be moved while a request has a file in it open. WordPress itself ignores the file after
+ * ten minutes, so a crashed request cannot keep the site offline.
  */
 final class Maintenance {
 
@@ -47,7 +49,7 @@ final class Maintenance {
 		}
 		$content = "<?php\n// " . self::MARKER . " while an import swaps the database and files; it is removed automatically.\n"
 			. "// WordPress also ignores this file ten minutes after it was written.\n"
-			. '$upgrading = isset( $_SERVER[\'HTTP_X_SITEFERRY_JOB\'] ) ? 0 : ' . time() . ";\n";
+			. '$upgrading = isset( $_SERVER[\'HTTP_X_SITEFERRY_JOB\'], $_SERVER[\'REQUEST_METHOD\'] ) && \'POST\' === $_SERVER[\'REQUEST_METHOD\'] ? 0 : ' . time() . ";\n";
 		$written = Io::quiet(
 			static function () use ( $file, $content ) {
 				return file_put_contents( $file, $content ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents

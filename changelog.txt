@@ -1,6 +1,14 @@
 SiteFerry changelog
 ===================
 
+= 0.48.1 =
+* Restore on Windows: during the switch-over, maintenance mode now lets only the restore's own POST requests through (running, confirming or cancelling the job). The progress reads of the restore panel (GET, every 0.7 seconds) used to get through as well; each loaded the active plugins and theme, and on Windows a folder cannot be moved while a request has a file in it open, so a restore could stop with "Cannot move wp-content/themes/<theme> ... (a file inside may be in use)".
+* The switch-over moves everything the backup replaces aside first, before the tables or any file change, then swaps the tables, then moves the backup's items into place. Each move is tried again for a few seconds (a virus scanner or search indexer often holds new files for a moment). If a folder stays in use, everything moved aside goes straight back, maintenance mode ends and the restore waits, saying which folder it waits for ("Waiting for wp-content/themes/mytheme: another program has it open ..."), trying again on every step for up to 3 minutes; then it stops with nothing changed. Elsewhere than on Windows it stops at once, with nothing changed.
+* Rollback: each move back is tried again for up to 15 seconds (90 seconds in all). An item from the backup is only removed while this site's own copy is still aside, and this site's copy is never deleted when something else is in its place. The tables are marked as put back, so they are never swapped twice.
+* A restore whose rollback could not put everything back lists what is not back and where this site's own copy is kept, in the restore panel, on the History tab and in WP-CLI, with "Try again" (REST: POST /jobs/<id>/rollback, for users who may restore). It also works for restores that failed with earlier versions.
+* The restore panel no longer shows the check's warnings twice when a restore ends.
+* "... and N more (see the log in History)" instead of the old "Log tab".
+
 = 0.48.0 =
 * Clearer names on the Backups tab: "Upload a backup" is now "Restore from a file", "Schedule" is "Automatic backups", "Customize" is "Backup options", "Staging" is "Staging (test copy)", "Check the site" is "Health check" and "Who can use it" is "User access". The Activity tab is now History.
 * A backup's menu: "Browse files" (was Look inside), "Rename / add note", "Copy to <storage>" and "Copy to this server" (were Send to and Download to this server), "Verify backup" and "Verify the copy on <storage>" (were Check for damage and Check the copy on).
