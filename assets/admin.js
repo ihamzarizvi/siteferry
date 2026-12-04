@@ -3896,7 +3896,7 @@
 				el(
 					'ul',
 					{ class: 'sf-warnings' },
-					left.map( ( item ) =>
+					left.slice( 0, 10 ).map( ( item ) =>
 						el( 'li', {
 							text: item.kept
 								? sprintf(
@@ -3914,6 +3914,17 @@
 					)
 				)
 			);
+			if ( left.length > 10 ) {
+				parts.push(
+					el( 'p', {
+						text: sprintf(
+							/* translators: %d: number of further items not shown */
+							_n( '... and %d more (see the log in History).', '... and %d more (see the log in History).', left.length - 10, 'siteferry' ),
+							left.length - 10
+						),
+					} )
+				);
+			}
 		}
 		const again = button(
 			__( 'Try again', 'siteferry' ),
@@ -3930,7 +3941,7 @@
 			},
 			'button button-primary'
 		);
-		parts.push( el( 'p', { text: __( 'Usually a program had a file in it open, such as an editor, File Explorer or a virus scan. Close it, then try again.', 'siteferry' ) } ) );
+		parts.push( el( 'p', { text: __( 'Usually another program had a file in it open. Close that program, then try again.', 'siteferry' ) } ) );
 		if ( can( 'restore' ) ) {
 			parts.push( el( 'p', { class: 'sf-actions' }, [ again ] ) );
 		}

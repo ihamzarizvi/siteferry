@@ -25,10 +25,13 @@ defined( 'ABSPATH' ) || exit;
  * Under maintenance mode, in one request:
  *
  * 1. moves every live item the backup replaces (or the media it does not have) aside, before
- *    anything else changes (journalled). On Windows a folder cannot be moved while a program has
- *    a file in it open: each move is tried again for a few seconds, and if one stays in use,
- *    everything moved so far goes straight back, maintenance mode ends and the step waits for
- *    the program (the next slice tries again, for up to WAIT_LIMIT) with the site unchanged;
+ *    anything else changes (journalled). On Windows a folder cannot be moved while a program
+ *    watches a folder in it (an editor with one of its files open) or has a file in it open: each
+ *    move is tried again for a few seconds, then such a folder stays and its contents go aside
+ *    one by one (the backup's contents later go into it the same way). Only a file a program
+ *    keeps open stops this: everything moved so far goes straight back, maintenance mode ends and
+ *    the step waits for the program (the next slice tries again, for up to WAIT_LIMIT) with the
+ *    site unchanged;
  * 2. copies SiteFerry's own settings into the imported options and keeps SiteFerry active;
  * 3. swaps the tables with one RENAME TABLE statement (atomic): each live table that the backup
  *    replaces becomes <old prefix><name>, each temporary table takes its place. Live tables the
@@ -42,14 +45,25 @@ final class Swap_Step implements Step {
 
 	const JOURNAL = 'swap.journal';
 
-	/** Seconds to keep trying to move a live item aside before putting everything back and waiting. */
+	/** Seconds to keep trying to move a live item aside as a whole. */
 	const ASIDE_PATIENCE = 3.0;
+
+	/** Seconds to keep trying to move one item of a folder whose contents go aside one by one. */
+	const ITEM_PATIENCE = 1.0;
 
 	/** Seconds to keep trying to move a staged item into place. */
 	const MOVE_PATIENCE = 10.0;
 
-	/** Seconds to wait, over several slices, for a program to let go of a folder before giving up. */
+	/** Seconds to wait, over several slices, for a program to let go of a file before giving up. */
 	const WAIT_LIMIT = 180;
+
+	/**
+	 * Live folders that stay in place while their contents go aside one by one, because they cannot
+	 * be moved as a whole (path => true). The backup's contents go into them the same way.
+	 *
+	 * @var array<string,bool>
+	 */
+	private $kept = array();
 
 	/**
 	 * {@inheritDoc}
@@ -93,7 +107,7 @@ final class Swap_Step implements Step {
 		// 1. What the backup replaces goes aside before anything else changes.
 		$rollback = self::rollback_folder( $job );
 		$journal  = new Journal( $job->path( self::JOURNAL ) );
-		$busy     = $this->set_aside( $plan, $journal, $rollback );
+		$busy     = $this->set_aside( $plan, $journal, $rollback, $job, $site );
 		if ( null !== $busy ) {
 			return $this->wait( $job, $state, $busy[0], $busy[1], $site );
 		}
@@ -146,15 +160,24 @@ final class Swap_Step implements Step {
 		}
 		$job->log( 'info', sprintf( 'Tables swapped (%d).', count( $state['tables'] ) ) );
 
-		// 4. Files: the staged items go into place.
+		// 4. Files: the staged items go into place; into a folder that stayed, item by item.
 		$moved = 0;
 		foreach ( $plan as $move ) {
-			if ( null !== $move[0] ) {
-				$this->move( $move[0], $move[1], $journal, $rollback );
-				++$moved;
+			if ( null === $move[0] ) {
+				continue;
 			}
+			if ( isset( $this->kept[ $move[1] ] ) ) {
+				if ( ! is_dir( $move[0] ) || is_link( $move[0] ) ) {
+					throw new Job_Exception( sprintf( /* translators: %s: a folder, such as wp-content/themes/mytheme */ __( 'Cannot replace %s: a program keeps it open.', 'siteferry' ), self::shown( $move[1], $site ) ), Job_Exception::STEP );
+				}
+				$moved += $this->merge( $move[0], $move[1], $journal, $rollback );
+				continue;
+			}
+			$this->move( $move[0], $move[1], $journal, $rollback );
+			++$moved;
 		}
 		$job->log( 'info', sprintf( 'Files moved into place (%d items).', $moved ) );
+		$this->note_empty( $job, $site );
 
 		if ( defined( 'SITEFERRY_TEST_FAIL_AFTER_SWAP' ) && SITEFERRY_TEST_FAIL_AFTER_SWAP ) {
 			throw new Job_Exception( __( 'Simulated failure after the swap (test).', 'siteferry' ), Job_Exception::STEP );
@@ -267,7 +290,7 @@ final class Swap_Step implements Step {
 	 *
 	 * @param Job       $job   The job.
 	 * @param array     $state Swap state.
-	 * @param string    $path  The live item that could not be moved aside.
+	 * @param string    $path  The live item (a file, normally) that could not be moved aside.
 	 * @param Throwable $error Why.
 	 * @param array     $site  This site's facts.
 	 * @throws Job_Exception When it is time to give up, or if something cannot be put back (then
@@ -290,12 +313,12 @@ final class Swap_Step implements Step {
 			throw new Job_Exception( $error->getMessage() . ' ' . __( 'Nothing on this site was changed.', 'siteferry' ), Job_Exception::STEP );
 		}
 		if ( time() - $since >= self::WAIT_LIMIT ) {
-			throw new Job_Exception( sprintf( /* translators: %s: a folder, such as wp-content/themes/mytheme */ __( '%s stayed in use by another program, so nothing on this site was changed. Close the program that has it open, such as an editor, File Explorer or a terminal, and restore again.', 'siteferry' ), $shown ), Job_Exception::STEP );
+			throw new Job_Exception( sprintf( /* translators: %s: a file, such as wp-content/themes/mytheme/logo.psd */ __( '%s stayed open in another program, so nothing on this site was changed. Close that program and restore again.', 'siteferry' ), $shown ), Job_Exception::STEP );
 		}
 		if ( ! $waiting ) {
-			$job->log( 'warning', sprintf( '%s is in use by another program (%s). Everything was put back; waiting for it.', $shown, $error->getMessage() ) );
+			$job->log( 'warning', sprintf( '%s is open in another program (%s). Everything was put back; waiting for it.', $shown, $error->getMessage() ) );
 		}
-		$job->set_progress( sprintf( /* translators: %s: a folder, such as wp-content/themes/mytheme */ __( 'Waiting for %s: another program has it open, such as an editor, File Explorer, a terminal or a virus scan. Close it and the restore goes on by itself. Nothing on this site has changed yet.', 'siteferry' ), $shown ) );
+		$job->set_progress( sprintf( /* translators: %s: a file, such as wp-content/themes/mytheme/logo.psd */ __( 'Waiting for %s: another program has it open, such as an image or document editor, or a program running from that folder. Close it and the restore goes on by itself. Nothing on this site has changed yet.', 'siteferry' ), $shown ) );
 		usleep( 2000000 ); // A pause with the site open, before the next slice tries again.
 		return false;
 	}
@@ -303,12 +326,20 @@ final class Swap_Step implements Step {
 	/**
 	 * Moves aside every live item the plan replaces or removes.
 	 *
+	 * A folder that cannot be moved as a whole (on Windows: a program watches a folder in it, such
+	 * as an editor with one of its files open, or has a file in it open) stays, and its contents go
+	 * aside one by one; a folder in it that cannot be moved either is emptied the same way. Only a
+	 * file that a program keeps open stops this.
+	 *
 	 * @param array<int,array{0:?string,1:string}> $plan     The moves.
 	 * @param Journal                              $journal  Journal.
 	 * @param string                               $rollback Rollback folder.
+	 * @param Job                                  $job      The job.
+	 * @param array                                $site     This site's facts.
 	 * @return array{0:string,1:Throwable}|null The item a program keeps open and why, or null when all went aside.
 	 */
-	private function set_aside( array $plan, Journal $journal, string $rollback ): ?array {
+	private function set_aside( array $plan, Journal $journal, string $rollback, Job $job, array $site ): ?array {
+		$this->kept = array();
 		foreach ( $plan as $move ) {
 			$to = $move[1];
 			if ( ! file_exists( $to ) && ! is_link( $to ) ) {
@@ -318,11 +349,93 @@ final class Swap_Step implements Step {
 			try {
 				self::rename( $to, $aside, self::ASIDE_PATIENCE );
 			} catch ( Job_Exception $e ) {
-				return array( $to, $e );
+				$busy = is_dir( $to ) && ! is_link( $to ) ? $this->aside_items( $to, $aside, $journal ) : $to;
+				if ( null !== $busy ) {
+					return array( $busy, $e );
+				}
+				$job->log( 'info', sprintf( '%s could not be moved as a whole (a program is watching a folder in it, such as an editor with one of its files open); what is in it was moved aside item by item.', self::shown( $to, $site ) ) );
+				continue;
 			}
 			$journal->add( 'backup', $to, $aside );
 		}
 		return null;
+	}
+
+	/**
+	 * Moves a folder's contents aside one by one; the folder stays. A folder in it that cannot be
+	 * moved is emptied the same way and stays too.
+	 *
+	 * @param string  $dir     Live folder.
+	 * @param string  $aside   Where its contents go.
+	 * @param Journal $journal Journal.
+	 * @return string|null The item a program keeps open, or null when everything went aside.
+	 * @throws Job_Exception If a folder cannot be created.
+	 */
+	private function aside_items( string $dir, string $aside, Journal $journal ): ?string {
+		if ( ! is_dir( $aside ) && ! mkdir( $aside, 0755, true ) && ! is_dir( $aside ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+			throw new Job_Exception( sprintf( /* translators: %s: parent */ __( 'Cannot create the folder %s.', 'siteferry' ), $aside ), Job_Exception::STEP );
+		}
+		$this->kept[ $dir ] = true;
+		foreach ( self::entries( $dir ) as $name ) {
+			$from = $dir . '/' . $name;
+			$to   = $aside . '/' . $name;
+			try {
+				self::rename( $from, $to, self::ITEM_PATIENCE );
+			} catch ( Job_Exception $e ) {
+				if ( is_link( $from ) || ! is_dir( $from ) ) {
+					return $from;
+				}
+				$busy = $this->aside_items( $from, $to, $journal );
+				if ( null !== $busy ) {
+					return $busy;
+				}
+				continue;
+			}
+			$journal->add( 'backup', $from, $to );
+		}
+		return null;
+	}
+
+	/**
+	 * Moves a staged folder's contents, item by item, into a live folder that stayed in place.
+	 *
+	 * @param string  $from     Staged folder.
+	 * @param string  $into     Live folder that stayed.
+	 * @param Journal $journal  Journal.
+	 * @param string  $rollback Rollback folder.
+	 * @return int Items moved.
+	 */
+	private function merge( string $from, string $into, Journal $journal, string $rollback ): int {
+		$moved = 0;
+		foreach ( self::entries( $from ) as $name ) {
+			$source = $from . '/' . $name;
+			$target = $into . '/' . $name;
+			if ( isset( $this->kept[ $target ] ) && is_dir( $source ) && ! is_link( $source ) ) {
+				$moved += $this->merge( $source, $target, $journal, $rollback );
+				continue;
+			}
+			$this->move( $source, $target, $journal, $rollback );
+			++$moved;
+		}
+		return $moved;
+	}
+
+	/**
+	 * Folders that stayed in place but are not in the backup are left empty: says so once.
+	 *
+	 * @param Job   $job  The job.
+	 * @param array $site This site's facts.
+	 */
+	private function note_empty( Job $job, array $site ): void {
+		$empty = array();
+		foreach ( array_keys( $this->kept ) as $dir ) {
+			if ( is_dir( $dir ) && array() === self::entries( $dir ) ) {
+				$empty[] = self::shown( $dir, $site );
+			}
+		}
+		if ( array() !== $empty ) {
+			$job->warn( sprintf( /* translators: %s: list of folders, such as wp-content/themes/mytheme/old */ __( 'These folders are not in the backup but stayed, empty, because a program was watching them: %s. Delete them once that program is closed.', 'siteferry' ), implode( ', ', $empty ) ) );
+		}
 	}
 
 	/**

@@ -4,7 +4,7 @@ Tags: backup, migration, restore, google drive, cloud backup
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 7.1
-Stable tag: 0.48.1
+Stable tag: 0.48.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -181,6 +181,10 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 8. After a move or restore, check the site for common problems, with fixes you run with one click.
 
 == Changelog ==
+
+= 0.48.2 =
+* Restores on Windows work while an editor such as VS Code has a file of the theme or a plugin open: a folder that cannot be moved as a whole (because a program is watching a folder in it) stays, and what is in it is replaced item by item.
+* Only a file another program keeps open still makes a restore wait, and it now names that file.
 
 = 0.48.1 =
 * Restores on Windows: a restore no longer stops with "a file inside may be in use" because its own progress display had the active theme or a plugin open while folders were being swapped. Each folder move is also tried again for a few seconds.

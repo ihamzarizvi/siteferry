@@ -1,6 +1,12 @@
 SiteFerry changelog
 ===================
 
+= 0.48.2 =
+* Restore on Windows with an editor open: Windows does not let a folder be moved while a program watches a folder inside it, as VS Code does with the folder of a file it has open (also File Explorer windows). Such a folder now stays in place and its contents go aside item by item (a folder in it that cannot be moved either is emptied the same way); the backup's contents then go into it item by item. Journalled like every move, so the rollback and "Try again" undo it the same way. A folder that stayed but is not in the backup is left empty, with a warning that names it.
+* Only a file that another program keeps open (opened without sharing, such as by an image or document editor) still makes the restore wait, and the waiting message and the final error now name that file, such as "Waiting for wp-content/themes/mytheme/logo.psd".
+* The list of what a rollback could not put back shows at most 10 items, in the restore panel, on History and in WP-CLI, with the number of the rest.
+* tests/test-swap-rollback.php: another process watching a folder (System.IO.FileSystemWatcher, as editors do) or holding a file without sharing; the whole swap with an item-by-item folder, its rollback while the watcher still runs, and a watched folder the backup does not have.
+
 = 0.48.1 =
 * Restore on Windows: during the switch-over, maintenance mode now lets only the restore's own POST requests through (running, confirming or cancelling the job). The progress reads of the restore panel (GET, every 0.7 seconds) used to get through as well; each loaded the active plugins and theme, and on Windows a folder cannot be moved while a request has a file in it open, so a restore could stop with "Cannot move wp-content/themes/<theme> ... (a file inside may be in use)".
 * The switch-over moves everything the backup replaces aside first, before the tables or any file change, then swaps the tables, then moves the backup's items into place. Each move is tried again for a few seconds (a virus scanner or search indexer often holds new files for a moment). If a folder stays in use, everything moved aside goes straight back, maintenance mode ends and the restore waits, saying which folder it waits for ("Waiting for wp-content/themes/mytheme: another program has it open ..."), trying again on every step for up to 3 minutes; then it stops with nothing changed. Elsewhere than on Windows it stops at once, with nothing changed.

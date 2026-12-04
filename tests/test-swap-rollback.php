@@ -44,25 +44,63 @@ echo "Swap and rollback tests\n";
 $base = Sf_Test::temp_dir( 'swap' );
 
 /**
- * Holds a file open in another process for a while; returns once it is open.
+ * Runs a PowerShell snippet in another process; returns once it has written the flag file. The
+ * snippet's WAIT lasts the given time, or until sf_end() stops it.
  *
- * @param string $file    File to hold.
- * @param string $flag    File the other process writes once it holds the file.
- * @param float  $seconds How long to hold it.
- * @return resource The process (proc_close() waits for it).
+ * @param string $script  PowerShell; FLAG is the flag file's path, WAIT the wait.
+ * @param string $flag    File the snippet writes once it is ready.
+ * @param float  $seconds Longest wait.
+ * @return array{0:resource,1:string} The process and its stop file.
  */
-function sf_hold_open( string $file, string $flag, float $seconds ) {
+function sf_other_process( string $script, string $flag, float $seconds ): array {
+	$stop    = $flag . '.stop';
+	$wait    = '$until = (Get-Date).AddMilliseconds(' . (int) ( $seconds * 1000 ) . "); while ((Get-Date) -lt \$until -and -not (Test-Path '$stop')) { Start-Sleep -Milliseconds 50 }";
 	$process = proc_open(
-		array( PHP_BINARY, '-r', '$h = fopen( $argv[1], "r" ); file_put_contents( $argv[2], "1" ); usleep( (int) $argv[3] ); fclose( $h );', $file, $flag, (string) (int) ( $seconds * 1000000 ) ),
+		array( 'powershell', '-NoProfile', '-NonInteractive', '-Command', str_replace( array( 'FLAG', 'WAIT' ), array( $flag, $wait ), $script ) ),
 		array(),
 		$pipes
 	);
-	$until = microtime( true ) + 15;
+	$until   = microtime( true ) + 20;
 	while ( ! is_file( $flag ) && microtime( true ) < $until ) {
 		usleep( 20000 );
 	}
-	Sf_Test::ok( is_file( $flag ), 'the other process opened the file' );
-	return $process;
+	Sf_Test::ok( is_file( $flag ), 'the other process is ready' );
+	return array( $process, $stop );
+}
+
+/**
+ * Ends another process started by sf_other_process() and waits for it.
+ *
+ * @param array{0:resource,1:string} $other The process and its stop file.
+ */
+function sf_end( array $other ): void {
+	touch( $other[1] );
+	proc_close( $other[0] );
+}
+
+/**
+ * Holds a file open in another program, without sharing, for a while.
+ *
+ * @param string $file    File to hold.
+ * @param string $flag    Flag file.
+ * @param float  $seconds How long at most.
+ * @return array{0:resource,1:string} The process and its stop file.
+ */
+function sf_hold_open( string $file, string $flag, float $seconds ): array {
+	return sf_other_process( "\$f = [System.IO.File]::Open('$file', 'Open', 'Read', 'None'); New-Item 'FLAG' | Out-Null; WAIT; \$f.Close()", $flag, $seconds );
+}
+
+/**
+ * Watches a folder from another program for a while, as an editor does with the folder of a
+ * file it has open.
+ *
+ * @param string $dir     Folder.
+ * @param string $flag    Flag file.
+ * @param float  $seconds How long at most.
+ * @return array{0:resource,1:string} The process and its stop file.
+ */
+function sf_watch( string $dir, string $flag, float $seconds ): array {
+	return sf_other_process( "\$w = New-Object System.IO.FileSystemWatcher '$dir'; \$w.EnableRaisingEvents = \$true; New-Item 'FLAG' | Out-Null; WAIT; \$w.Dispose()", $flag, $seconds );
 }
 
 /**
@@ -123,7 +161,7 @@ Sf_Test::run(
 			Sf_Test::ok( is_file( $base . '/moved/inner/plugin.php' ) && ! is_dir( $base . '/held' ), 'moved once the file was let go' );
 			Sf_Test::ok( microtime( true ) - $start < 8, 'it did not wait longer than needed' );
 		} finally {
-			proc_close( $process );
+			sf_end( $process );
 		}
 	}
 );
@@ -424,6 +462,7 @@ function sf_ready_restore( string $dir ): array {
 	$content = $dir . '/wp-content';
 	sf_item( $content . '/plugins/one', 'own one' );
 	sf_item( $content . '/themes/mytheme', 'own theme' );
+	sf_item( $content . '/themes/mytheme/inc', 'own helper' );
 	sf_item( $content . '/uploads/2024', 'own media' );
 	$jobs        = $content . '/uploads/siteferry-0123456789ab/jobs';
 	$site        = array(
@@ -447,6 +486,7 @@ function sf_ready_restore( string $dir ): array {
 	sf_item( $staged . '/plugins/one', 'backup one' );
 	sf_item( $staged . '/plugins/newone', 'backup newone' );
 	sf_item( $staged . '/themes/mytheme', 'backup theme' );
+	sf_item( $staged . '/themes/mytheme/inc', 'backup helper' );
 	sf_item( $staged . '/uploads/2024', 'backup media' );
 	$job->set_state(
 		'inspect',
@@ -478,24 +518,26 @@ function sf_whose( string $dir ): string {
 }
 
 Sf_Test::run(
-	'the swap waits while a program has a folder open, with the site unchanged, and then goes on',
+	'the swap waits while a program keeps a file open, with the site unchanged, and then goes on',
 	static function () use ( $base ) {
 		if ( PHP_OS_FAMILY !== 'Windows' ) {
 			Sf_Test::skip( 'only Windows keeps a folder with an open file from moving' );
 		}
 		list( $job, $content, $db ) = sf_ready_restore( $base . '/wait' );
-		$step                       = new Swap_Step();
-		$process                    = sf_hold_open( $content . '/themes/mytheme/plugin.php', $base . '/wait.flag', 6.0 );
+		file_put_contents( $content . '/themes/mytheme/logo.psd', 'image' );
+		$step    = new Swap_Step();
+		$process = sf_hold_open( $content . '/themes/mytheme/logo.psd', $base . '/wait.flag', 20.0 );
 		try {
 			Sf_Test::same( false, $step->run( $job, \SiteFerry\Jobs\Slice_Budget::unlimited() ), 'waits:' );
 			Sf_Test::same( array( 'own one', 'own theme', 'own media', '' ), array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/uploads/2024' ), sf_whose( $content . '/plugins/newone' ) ), 'the site is unchanged:' );
 			Sf_Test::ok( ! is_file( Maintenance::file() ), 'maintenance mode is off while it waits' );
 			Sf_Test::ok( ! is_file( $job->path( Swap_Step::JOURNAL ) ) && ! is_dir( $job->path( 'rollback' ) ), 'nothing is left aside' );
 			Sf_Test::ok( in_array( 'wp_posts', $db->tables, true ) && in_array( 'sft1_posts', $db->tables, true ), 'the tables are not swapped' );
-			Sf_Test::ok( false !== strpos( (string) $job->progress()['message'], 'Waiting for wp-content/themes/mytheme' ), 'says what it waits for: ' . $job->progress()['message'] );
+			Sf_Test::ok( false !== strpos( (string) $job->progress()['message'], 'Waiting for wp-content/themes/mytheme/logo.psd' ), 'names the file it waits for: ' . $job->progress()['message'] );
+			Sf_Test::same( 'own helper', sf_whose( $content . '/themes/mytheme/inc' ), 'what went aside item by item is back:' );
 			Sf_Test::ok( is_dir( $content . '/uploads/siteferry-0123456789ab' ), 'the storage folder stays' );
 		} finally {
-			proc_close( $process );
+			sf_end( $process );
 		}
 		Sf_Test::same( true, $step->run( $job, \SiteFerry\Jobs\Slice_Budget::unlimited() ), 'goes on:' );
 		Sf_Test::same( array( 'backup one', 'backup theme', 'backup media', 'backup newone' ), array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/uploads/2024' ), sf_whose( $content . '/plugins/newone' ) ), 'swapped:' );
@@ -503,7 +545,7 @@ Sf_Test::run(
 		Sf_Test::ok( ! is_file( Maintenance::file() ), 'maintenance mode off' );
 		Sf_Test::ok( is_dir( $content . '/uploads/siteferry-0123456789ab' ), 'the storage folder stays' );
 		$log = (string) file_get_contents( $job->path( 'job.log' ) );
-		Sf_Test::ok( false !== strpos( $log, 'in use by another program' ) && false !== strpos( $log, 'free again' ), 'logged' );
+		Sf_Test::ok( false !== strpos( $log, 'is open in another program' ) && false !== strpos( $log, 'free again' ), 'logged' );
 	}
 );
 
@@ -530,9 +572,9 @@ Sf_Test::run(
 		} catch ( Job_Exception $e ) {
 			$message = $e->getMessage();
 		} finally {
-			proc_close( $process );
+			sf_end( $process );
 		}
-		Sf_Test::ok( false !== strpos( $message, 'wp-content/themes/mytheme stayed in use' ) && false !== strpos( $message, 'nothing on this site was changed' ), 'message: ' . $message );
+		Sf_Test::ok( false !== strpos( $message, 'wp-content/themes/mytheme/plugin.php stayed open in another program' ) && false !== strpos( $message, 'nothing on this site was changed' ), 'message: ' . $message );
 		Sf_Test::same( array( 'own one', 'own theme', '' ), array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/plugins/newone' ) ), 'unchanged:' );
 		Sf_Test::ok( empty( $job->state( 'swap' )['started'] ), 'nothing for the rollback to undo' );
 		Sf_Test::ok( ! is_file( Maintenance::file() ), 'maintenance mode off' );
@@ -579,10 +621,84 @@ Sf_Test::run(
 		try {
 			Rollback::run( $job );
 		} finally {
-			proc_close( $process );
+			sf_end( $process );
 		}
 		Sf_Test::same( array( 'own one', 'own theme', '' ), array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/plugins/newone' ) ), 'back as it was:' );
 		Sf_Test::ok( ! isset( $job->result()['rollback_errors'] ), 'no problems reported' );
+	}
+);
+
+Sf_Test::run(
+	'a theme an editor is watching (one of its files open) is swapped item by item, without waiting',
+	static function () use ( $base ) {
+		if ( PHP_OS_FAMILY !== 'Windows' ) {
+			Sf_Test::skip( 'only Windows keeps a watched folder\'s parent from moving' );
+		}
+		list( $job, $content, $db ) = sf_ready_restore( $base . '/watched' );
+		$watch                      = sf_watch( $content . '/themes/mytheme/inc', $base . '/watched.flag', 10.0 );
+		try {
+			$start = microtime( true );
+			Sf_Test::same( true, ( new Swap_Step() )->run( $job, \SiteFerry\Jobs\Slice_Budget::unlimited() ), 'done:' );
+			Sf_Test::ok( microtime( true ) - $start < 15, 'no waiting for the editor' );
+		} finally {
+			sf_end( $watch );
+		}
+		Sf_Test::same( array( 'backup one', 'backup theme', 'backup helper', 'backup newone' ), array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/themes/mytheme/inc' ), sf_whose( $content . '/plugins/newone' ) ), 'swapped:' );
+		$kept = glob( $job->path( 'rollback' ) . '/*-mytheme' );
+		Sf_Test::ok( 1 === count( $kept ) && 'own theme' === sf_whose( $kept[0] ) && 'own helper' === sf_whose( $kept[0] . '/inc' ), 'the old theme is kept aside for the end of the restore' );
+		Sf_Test::ok( in_array( 'sfo1_posts', $db->tables, true ), 'tables swapped' );
+		Sf_Test::ok( false !== strpos( (string) file_get_contents( $job->path( 'job.log' ) ), 'moved aside item by item' ), 'logged' );
+		Sf_Test::same( 0, $job->warning_count(), 'no warnings:' );
+	}
+);
+
+Sf_Test::run(
+	'a failure after an item-by-item swap is rolled back completely, while the editor still watches',
+	static function () use ( $base ) {
+		if ( PHP_OS_FAMILY !== 'Windows' ) {
+			Sf_Test::skip( 'only Windows keeps a watched folder\'s parent from moving' );
+		}
+		list( $job, $content, $db ) = sf_ready_restore( $base . '/watched-late' );
+		$db->home                   = 'https://somewhere-else.test';
+		$watch                      = sf_watch( $content . '/themes/mytheme/inc', $base . '/watched-late.flag', 15.0 );
+		try {
+			$message = '';
+			try {
+				( new Swap_Step() )->run( $job, \SiteFerry\Jobs\Slice_Budget::unlimited() );
+			} catch ( Job_Exception $e ) {
+				$message = $e->getMessage();
+			}
+			Sf_Test::ok( false !== strpos( $message, 'not the expected one' ), 'failed after the swap: ' . $message );
+			Sf_Test::same( 'backup helper', sf_whose( $content . '/themes/mytheme/inc' ), 'the theme was swapped:' );
+			Rollback::run( $job );
+		} finally {
+			sf_end( $watch );
+		}
+		Sf_Test::same( array( 'own one', 'own theme', 'own helper', 'own media', '' ), array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/themes/mytheme/inc' ), sf_whose( $content . '/uploads/2024' ), sf_whose( $content . '/plugins/newone' ) ), 'back as it was:' );
+		Sf_Test::ok( ! isset( $job->result()['rollback_errors'] ), 'no problems reported' );
+		Sf_Test::ok( ! is_dir( $job->path( 'rollback' ) ), 'rollback folder removed' );
+		Sf_Test::ok( in_array( 'wp_posts', $db->tables, true ) && ! in_array( 'sfo1_posts', $db->tables, true ), 'tables back' );
+	}
+);
+
+Sf_Test::run(
+	'a watched folder the backup does not have stays, empty, and the restore says so',
+	static function () use ( $base ) {
+		if ( PHP_OS_FAMILY !== 'Windows' ) {
+			Sf_Test::skip( 'only Windows keeps a watched folder\'s parent from moving' );
+		}
+		list( $job, $content ) = sf_ready_restore( $base . '/leftover' );
+		sf_item( $content . '/themes/mytheme/legacy/sub', 'old code' );
+		$watch = sf_watch( $content . '/themes/mytheme/legacy/sub', $base . '/leftover.flag', 10.0 );
+		try {
+			Sf_Test::same( true, ( new Swap_Step() )->run( $job, \SiteFerry\Jobs\Slice_Budget::unlimited() ), 'done:' );
+		} finally {
+			sf_end( $watch );
+		}
+		Sf_Test::same( 'backup theme', sf_whose( $content . '/themes/mytheme' ), 'swapped:' );
+		Sf_Test::ok( is_dir( $content . '/themes/mytheme/legacy' ) && array( '.', '..' ) === scandir( $content . '/themes/mytheme/legacy' ), 'legacy stayed, empty' );
+		$warnings = implode( ' ', $job->warnings() );
+		Sf_Test::ok( false !== strpos( $warnings, 'wp-content/themes/mytheme/legacy' ) && false === strpos( $warnings, 'mytheme,' ), 'the warning names it: ' . $warnings );
 	}
 );
 

@@ -407,8 +407,12 @@ final class Command {
 		if ( Job::STATUS_FAILED === $job->status() ) {
 			$result = $job->result();
 			$undone = empty( $result['rollback_errors'] ) ? 'The site was left as it was before the import.' : 'Restoring the previous site did not fully succeed; see the log.';
-			foreach ( isset( $result['rollback_left'] ) ? (array) $result['rollback_left'] : array() as $item ) {
+			$left = isset( $result['rollback_left'] ) ? (array) $result['rollback_left'] : array();
+			foreach ( array_slice( $left, 0, 10 ) as $item ) {
 				$undone .= ' ' . ( '' !== $item['kept'] ? sprintf( 'Not back: %s (this site\'s own copy is in %s).', $item['path'], $item['kept'] ) : sprintf( 'Still from the backup: %s.', $item['path'] ) );
+			}
+			if ( count( $left ) > 10 ) {
+				$undone .= sprintf( ' And %d more (see the log).', count( $left ) - 10 );
 			}
 			Output::fail( $mode, sprintf( 'Import failed: %s %s (log: %s)', $job->error(), $undone, $job->path( 'job.log' ) ) );
 		}
