@@ -409,6 +409,20 @@ final class Undo_Copy {
 	}
 
 	/**
+	 * Plans a cleanup slice if something is queued, or a kept copy is due to go, and none is
+	 * planned. A safety net, run when SiteFerry's page loads: WP-Cron keeps its plan in the
+	 * options table, which a restore or an undo swaps, so a planned slice can get lost.
+	 */
+	public static function ensure(): void {
+		$undo = get_option( Import::UNDO_OPTION );
+		if ( array() !== self::queued() ) {
+			self::schedule( time() );
+		} elseif ( is_array( $undo ) && ! empty( $undo['job'] ) && isset( $undo['time'] ) ) {
+			self::schedule( self::expires( $undo ) + 60 );
+		}
+	}
+
+	/**
 	 * Plans a cleanup slice (once).
 	 *
 	 * @param int $when Unix time.

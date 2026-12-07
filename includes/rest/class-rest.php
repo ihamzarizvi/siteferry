@@ -425,6 +425,7 @@ final class Rest {
 	public static function status(): array {
 		global $wpdb;
 		$active = Job::active( Storage::jobs_dir() );
+		\SiteFerry\Import\Undo_Copy::ensure();
 		return array(
 			'version'  => SITEFERRY_VERSION,
 			'compress' => Requirements::can_compress(),
