@@ -31,7 +31,7 @@ foreach ( array( 'sft', 'sfo' ) as $siteferry_kind ) {
 	);
 	foreach ( $siteferry_tables as $siteferry_table ) {
 		if ( preg_match( '/^sf[to][a-f0-9]{6}_[A-Za-z0-9_]+$/', (string) $siteferry_table ) ) {
-			$wpdb->query( 'DROP TABLE IF EXISTS `' . $siteferry_table . '`' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the name matched the pattern above.
+			$wpdb->query( 'DROP TABLE IF EXISTS `' . esc_sql( $siteferry_table ) . '`' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- a table name cannot be a placeholder before WordPress 6.2; it matched the pattern above.
 		}
 	}
 }
