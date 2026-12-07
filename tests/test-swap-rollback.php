@@ -414,6 +414,16 @@ final class Sf_Fake_Wpdb {
 	 * @param string $sql Statement.
 	 */
 	public function query( $sql ): bool {
+		$this->queries[] = $sql;
+		if ( 0 === strpos( $sql, 'DROP TABLE IF EXISTS ' ) ) {
+			$gone         = array_map(
+				static function ( string $name ): string {
+					return trim( $name, '` ' );
+				},
+				explode( ',', substr( $sql, 21 ) )
+			);
+			$this->tables = array_values( array_diff( $this->tables, $gone ) );
+		}
 		if ( 0 === strpos( $sql, 'RENAME TABLE ' ) ) {
 			foreach ( explode( ', ', substr( $sql, 13 ) ) as $pair ) {
 				list( $from, $to ) = array_map(
@@ -478,8 +488,8 @@ function sf_ready_restore( string $dir ): array {
 		array( 'import.swap' ),
 		array(
 			'site'        => $site,
-			'temp_prefix' => 'sft1_',
-			'old_prefix'  => 'sfo1_',
+			'temp_prefix' => 'sft0000a1_',
+			'old_prefix'  => 'sfo0000a1_',
 		)
 	);
 	$staged      = $job->path( 'staging' ) . '/wp-content';
@@ -500,10 +510,10 @@ function sf_ready_restore( string $dir ): array {
 			'target'  => array( 'home' => 'https://example.test' ),
 		)
 	);
-	$job->set_state( 'database', array( 'tables' => array( 'sft1_posts' ) ) );
+	$job->set_state( 'database', array( 'tables' => array( 'sft0000a1_posts' ) ) );
 	$job->save();
 	$wpdb         = new Sf_Fake_Wpdb();
-	$wpdb->tables = array( 'wp_posts', 'wp_options', 'sft1_posts' );
+	$wpdb->tables = array( 'wp_posts', 'wp_options', 'sft0000a1_posts' );
 	$wpdb->home   = 'https://example.test';
 	return array( $job, $content, $wpdb );
 }
@@ -532,7 +542,7 @@ Sf_Test::run(
 			Sf_Test::same( array( 'own one', 'own theme', 'own media', '' ), array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/uploads/2024' ), sf_whose( $content . '/plugins/newone' ) ), 'the site is unchanged:' );
 			Sf_Test::ok( ! is_file( Maintenance::file() ), 'maintenance mode is off while it waits' );
 			Sf_Test::ok( ! is_file( $job->path( Swap_Step::JOURNAL ) ) && ! is_dir( $job->path( 'rollback' ) ), 'nothing is left aside' );
-			Sf_Test::ok( in_array( 'wp_posts', $db->tables, true ) && in_array( 'sft1_posts', $db->tables, true ), 'the tables are not swapped' );
+			Sf_Test::ok( in_array( 'wp_posts', $db->tables, true ) && in_array( 'sft0000a1_posts', $db->tables, true ), 'the tables are not swapped' );
 			Sf_Test::ok( false !== strpos( (string) $job->progress()['message'], 'Waiting for wp-content/themes/mytheme/logo.psd' ), 'names the file it waits for: ' . $job->progress()['message'] );
 			Sf_Test::same( 'own helper', sf_whose( $content . '/themes/mytheme/inc' ), 'what went aside item by item is back:' );
 			Sf_Test::ok( is_dir( $content . '/uploads/siteferry-0123456789ab' ), 'the storage folder stays' );
@@ -541,7 +551,7 @@ Sf_Test::run(
 		}
 		Sf_Test::same( true, $step->run( $job, \SiteFerry\Jobs\Slice_Budget::unlimited() ), 'goes on:' );
 		Sf_Test::same( array( 'backup one', 'backup theme', 'backup media', 'backup newone' ), array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/uploads/2024' ), sf_whose( $content . '/plugins/newone' ) ), 'swapped:' );
-		Sf_Test::ok( in_array( 'sfo1_posts', $db->tables, true ) && in_array( 'wp_posts', $db->tables, true ) && ! in_array( 'sft1_posts', $db->tables, true ), 'tables swapped: ' . implode( ',', $db->tables ) );
+		Sf_Test::ok( in_array( 'sfo0000a1_posts', $db->tables, true ) && in_array( 'wp_posts', $db->tables, true ) && ! in_array( 'sft0000a1_posts', $db->tables, true ), 'tables swapped: ' . implode( ',', $db->tables ) );
 		Sf_Test::ok( ! is_file( Maintenance::file() ), 'maintenance mode off' );
 		Sf_Test::ok( is_dir( $content . '/uploads/siteferry-0123456789ab' ), 'the storage folder stays' );
 		$log = (string) file_get_contents( $job->path( 'job.log' ) );
@@ -596,7 +606,7 @@ Sf_Test::run(
 		Sf_Test::same( 'backup theme', sf_whose( $content . '/themes/mytheme' ), 'the files were swapped:' );
 		Rollback::run( $job ); // As the runner does when a step fails.
 		Sf_Test::same( array( 'own one', 'own theme', 'own media', '' ), array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/uploads/2024' ), sf_whose( $content . '/plugins/newone' ) ), 'back as it was:' );
-		Sf_Test::ok( in_array( 'wp_posts', $db->tables, true ) && in_array( 'sft1_posts', $db->tables, true ) && ! in_array( 'sfo1_posts', $db->tables, true ), 'tables back: ' . implode( ',', $db->tables ) );
+		Sf_Test::ok( in_array( 'wp_posts', $db->tables, true ) && in_array( 'sft0000a1_posts', $db->tables, true ) && ! in_array( 'sfo0000a1_posts', $db->tables, true ), 'tables back: ' . implode( ',', $db->tables ) );
 		Sf_Test::ok( ! isset( $job->result()['rollback_errors'] ), 'no problems reported' );
 		Sf_Test::ok( ! is_dir( $job->path( 'rollback' ) ), 'rollback folder removed' );
 		Sf_Test::ok( ! empty( $job->state( 'swap' )['tables_restored'] ), 'the tables are marked as put back' );
@@ -646,7 +656,7 @@ Sf_Test::run(
 		Sf_Test::same( array( 'backup one', 'backup theme', 'backup helper', 'backup newone' ), array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/themes/mytheme/inc' ), sf_whose( $content . '/plugins/newone' ) ), 'swapped:' );
 		$kept = glob( $job->path( 'rollback' ) . '/*-mytheme' );
 		Sf_Test::ok( 1 === count( $kept ) && 'own theme' === sf_whose( $kept[0] ) && 'own helper' === sf_whose( $kept[0] . '/inc' ), 'the old theme is kept aside for the end of the restore' );
-		Sf_Test::ok( in_array( 'sfo1_posts', $db->tables, true ), 'tables swapped' );
+		Sf_Test::ok( in_array( 'sfo0000a1_posts', $db->tables, true ), 'tables swapped' );
 		Sf_Test::ok( false !== strpos( (string) file_get_contents( $job->path( 'job.log' ) ), 'moved aside item by item' ), 'logged' );
 		Sf_Test::same( 0, $job->warning_count(), 'no warnings:' );
 	}
@@ -677,7 +687,7 @@ Sf_Test::run(
 		Sf_Test::same( array( 'own one', 'own theme', 'own helper', 'own media', '' ), array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/themes/mytheme/inc' ), sf_whose( $content . '/uploads/2024' ), sf_whose( $content . '/plugins/newone' ) ), 'back as it was:' );
 		Sf_Test::ok( ! isset( $job->result()['rollback_errors'] ), 'no problems reported' );
 		Sf_Test::ok( ! is_dir( $job->path( 'rollback' ) ), 'rollback folder removed' );
-		Sf_Test::ok( in_array( 'wp_posts', $db->tables, true ) && ! in_array( 'sfo1_posts', $db->tables, true ), 'tables back' );
+		Sf_Test::ok( in_array( 'wp_posts', $db->tables, true ) && ! in_array( 'sfo0000a1_posts', $db->tables, true ), 'tables back' );
 	}
 );
 
@@ -699,6 +709,235 @@ Sf_Test::run(
 		Sf_Test::ok( is_dir( $content . '/themes/mytheme/legacy' ) && array( '.', '..' ) === scandir( $content . '/themes/mytheme/legacy' ), 'legacy stayed, empty' );
 		$warnings = implode( ' ', $job->warnings() );
 		Sf_Test::ok( false !== strpos( $warnings, 'wp-content/themes/mytheme/legacy' ) && false === strpos( $warnings, 'mytheme,' ), 'the warning names it: ' . $warnings );
+	}
+);
+
+// ---------------------------------------------------------------- undo from the kept copy
+
+if ( ! defined( 'DAY_IN_SECONDS' ) ) {
+	define( 'DAY_IN_SECONDS', 86400 );
+}
+$GLOBALS['sf_options'] = array();
+$GLOBALS['sf_events']  = array();
+if ( ! function_exists( 'get_option' ) ) {
+	/**
+	 * Stub.
+	 *
+	 * @param string $name    Option.
+	 * @param mixed  $default Default.
+	 */
+	function get_option( $name, $default = false ) {
+		return array_key_exists( $name, $GLOBALS['sf_options'] ) ? $GLOBALS['sf_options'][ $name ] : $default;
+	}
+	/**
+	 * Stub.
+	 *
+	 * @param string $name  Option.
+	 * @param mixed  $value Value.
+	 */
+	function update_option( $name, $value ): bool {
+		$GLOBALS['sf_options'][ $name ] = $value;
+		return true;
+	}
+	/**
+	 * Stub.
+	 *
+	 * @param string $name Option.
+	 */
+	function delete_option( $name ): bool {
+		unset( $GLOBALS['sf_options'][ $name ] );
+		return true;
+	}
+}
+if ( ! function_exists( 'wp_next_scheduled' ) ) {
+	/**
+	 * Stub.
+	 *
+	 * @param string $hook Hook.
+	 */
+	function wp_next_scheduled( $hook ) {
+		return isset( $GLOBALS['sf_events'][ $hook ] ) ? $GLOBALS['sf_events'][ $hook ] : false;
+	}
+	/**
+	 * Stub.
+	 *
+	 * @param int    $when When.
+	 * @param string $hook Hook.
+	 */
+	function wp_schedule_single_event( $when, $hook ): bool {
+		$GLOBALS['sf_events'][ $hook ] = $when;
+		return true;
+	}
+	/**
+	 * Stub.
+	 *
+	 * @param int    $when When.
+	 * @param string $hook Hook.
+	 */
+	function wp_unschedule_event( $when, $hook ): bool {
+		unset( $GLOBALS['sf_events'][ $hook ] );
+		return true;
+	}
+}
+if ( ! function_exists( 'wp_cache_delete' ) ) {
+	/**
+	 * Stub.
+	 *
+	 * @param string $key   Key.
+	 * @param string $group Group.
+	 */
+	function wp_cache_delete( $key, $group = '' ): bool {
+		return true;
+	}
+}
+if ( ! function_exists( 'is_multisite' ) ) {
+	/**
+	 * Stub.
+	 */
+	function is_multisite(): bool {
+		return false;
+	}
+}
+if ( ! function_exists( 'wp_upload_dir' ) ) {
+	/**
+	 * Stub: the media folder of the test site in use.
+	 */
+	function wp_upload_dir(): array {
+		return array( 'basedir' => $GLOBALS['sf_uploads'] );
+	}
+}
+
+/**
+ * A restore swapped and finished on a test site, with its kept copy recorded for undoing.
+ *
+ * @param string $dir Test folder.
+ * @return array{0:Job,1:string,2:Sf_Fake_Wpdb}
+ */
+function sf_restored( string $dir ): array {
+	list( $job, $content, $db ) = sf_ready_restore( $dir );
+	$GLOBALS['sf_uploads']      = $content . '/uploads';
+	$GLOBALS['sf_options']      = array( 'siteferry_storage' => 'siteferry-0123456789ab' );
+	$GLOBALS['sf_events']       = array();
+	Sf_Test::same( true, ( new Swap_Step() )->run( $job, \SiteFerry\Jobs\Slice_Budget::unlimited() ), 'swapped:' );
+	$job->set_status( Job::STATUS_DONE );
+	$job->save();
+	\SiteFerry\Import\Undo_Copy::keep(
+		$job,
+		array(
+			'safety' => '',
+			'backup' => 'site.tar',
+			'time'   => time(),
+			'from'   => 'https://example.test',
+			'to'     => 'https://example.test',
+		)
+	);
+	return array( $job, $content, $db );
+}
+
+/**
+ * Whose plugin, theme, media and new plugin are there.
+ *
+ * @param string $content wp-content.
+ */
+function sf_site( string $content ): array {
+	return array( sf_whose( $content . '/plugins/one' ), sf_whose( $content . '/themes/mytheme' ), sf_whose( $content . '/themes/mytheme/inc' ), sf_whose( $content . '/uploads/2024' ), sf_whose( $content . '/plugins/newone' ) );
+}
+
+Sf_Test::run(
+	'a finished restore keeps what it replaced, and undoing it puts that back in place',
+	static function () use ( $base ) {
+		list( $job, $content, $db ) = sf_restored( $base . '/undo' );
+		Sf_Test::same( array( 'backup one', 'backup theme', 'backup helper', 'backup media', 'backup newone' ), sf_site( $content ), 'restored:' );
+		$point = \SiteFerry\Import\Import::undo_point();
+		Sf_Test::ok( is_array( $point ) && $point['kept'] && $job->id() === $point['job'] && $point['expires'] > time() + 6 * DAY_IN_SECONDS, 'an undo point with the kept copy' );
+		Sf_Test::ok( is_dir( $job->path( 'rollback' ) ) && in_array( 'sfo0000a1_posts', $db->tables, true ), 'the replaced files and tables are kept' );
+
+		$done = \SiteFerry\Import\Undo_Copy::undo();
+		Sf_Test::same( array(), $done['left'], 'nothing left out:' );
+		Sf_Test::same( array( 'own one', 'own theme', 'own helper', 'own media', '' ), sf_site( $content ), 'the site is as it was:' );
+		Sf_Test::ok( in_array( 'wp_posts', $db->tables, true ) && in_array( 'sft0000a1_posts', $db->tables, true ) && ! in_array( 'sfo0000a1_posts', $db->tables, true ), 'the tables are back: ' . implode( ',', $db->tables ) );
+		Sf_Test::ok( false !== strpos( implode( "\n", $db->queries ), 'RENAME TABLE `wp_posts` TO `sft0000a1_posts`, `sfo0000a1_posts` TO `wp_posts`' ), 'one RENAME swaps them back' );
+		Sf_Test::same( null, \SiteFerry\Import\Import::undo_point(), 'no undo point after:' );
+		Sf_Test::ok( ! empty( Job::load( dirname( $job->dir() ), $job->id() )->result()['undone'] ), 'the job says it was undone' );
+		Sf_Test::ok( ! is_file( Maintenance::file() ), 'maintenance mode is off' );
+		Sf_Test::ok( isset( $GLOBALS['sf_events'][ \SiteFerry\Import\Undo_Copy::HOOK ] ), 'the cleanup is planned' );
+
+		Sf_Test::same( true, \SiteFerry\Import\Undo_Copy::work( 30.0 ), 'cleanup done:' );
+		Sf_Test::ok( ! is_dir( $job->path( 'rollback' ) ) && ! is_dir( $job->path( 'staging' ) ), 'the restore\'s files and the staging folder are gone' );
+		Sf_Test::ok( ! in_array( 'sft0000a1_posts', $db->tables, true ), 'the restore\'s tables are dropped: ' . implode( ',', $db->tables ) );
+		Sf_Test::same( array( 'own one', 'own theme', 'own helper', 'own media', '' ), sf_site( $content ), 'the site is untouched by the cleanup:' );
+		Sf_Test::ok( is_dir( $content . '/uploads/siteferry-0123456789ab/jobs' ), 'the storage folder stays' );
+	}
+);
+
+Sf_Test::run(
+	'an undo stops with nothing changed when a file of the restore is in use',
+	static function () use ( $base ) {
+		if ( PHP_OS_FAMILY !== 'Windows' ) {
+			Sf_Test::skip( 'only Windows keeps a folder with an open file from moving' );
+		}
+		list( , $content, $db ) = sf_restored( $base . '/undobusy' );
+		$tables                 = $db->tables;
+		file_put_contents( $content . '/plugins/newone/data.bin', 'x' );
+		$process = sf_hold_open( $content . '/plugins/newone/data.bin', $base . '/undobusy.flag', 30.0 );
+		try {
+			$error = '';
+			try {
+				\SiteFerry\Import\Undo_Copy::undo();
+			} catch ( Job_Exception $e ) {
+				$error = $e->getMessage();
+			}
+			Sf_Test::ok( false !== strpos( $error, 'wp-content/plugins/newone is in use' ), 'says which item: ' . $error );
+			Sf_Test::same( array( 'backup one', 'backup theme', 'backup helper', 'backup media', 'backup newone' ), sf_site( $content ), 'the site is unchanged:' );
+			Sf_Test::same( $tables, $db->tables, 'the tables are unchanged:' );
+			Sf_Test::ok( ! is_file( Maintenance::file() ), 'maintenance mode is off' );
+			Sf_Test::ok( is_array( \SiteFerry\Import\Import::undo_point() ), 'it can still be undone' );
+		} finally {
+			sf_end( $process );
+		}
+		Sf_Test::same( array(), \SiteFerry\Import\Undo_Copy::undo()['left'], 'once closed, it undoes:' );
+		Sf_Test::same( array( 'own one', 'own theme', 'own helper', 'own media', '' ), sf_site( $content ), 'the site is as it was:' );
+	}
+);
+
+Sf_Test::run(
+	'keeping the restore, or the days running out, removes the kept copy after',
+	static function () use ( $base ) {
+		list( $job, $content, $db ) = sf_restored( $base . '/keep' );
+		\SiteFerry\Import\Undo_Copy::dismiss();
+		Sf_Test::same( null, \SiteFerry\Import\Import::undo_point(), 'no undo point:' );
+		Sf_Test::same( true, \SiteFerry\Import\Undo_Copy::work( 30.0 ), 'cleanup done:' );
+		Sf_Test::ok( ! is_dir( $job->path( 'rollback' ) ) && ! in_array( 'sfo0000a1_posts', $db->tables, true ), 'the kept files and tables are gone: ' . implode( ',', $db->tables ) );
+		Sf_Test::same( array( 'backup one', 'backup theme', 'backup helper', 'backup media', 'backup newone' ), sf_site( $content ), 'the restore stays:' );
+
+		list( $job, , $db ) = sf_restored( $base . '/expire' );
+		$GLOBALS['sf_options'][ \SiteFerry\Import\Import::UNDO_OPTION ]['time'] = time() - 8 * DAY_IN_SECONDS;
+		Sf_Test::same( null, \SiteFerry\Import\Import::undo_point(), 'no undo point once the days are up:' );
+		\SiteFerry\Import\Undo_Copy::work( 30.0 );
+		Sf_Test::ok( ! isset( $GLOBALS['sf_options'][ \SiteFerry\Import\Import::UNDO_OPTION ] ), 'the cleanup drops it' );
+		Sf_Test::ok( ! is_dir( $job->path( 'rollback' ) ) && ! in_array( 'sfo0000a1_posts', $db->tables, true ), 'and removes the kept copy' );
+	}
+);
+
+Sf_Test::run(
+	'the cleanup removes only what is inside SiteFerry\'s job folder, a slice at a time',
+	static function () use ( $base ) {
+		list( $job, $content ) = sf_restored( $base . '/outside' );
+		$GLOBALS['sf_options'][ \SiteFerry\Import\Undo_Copy::QUEUE ] = array();
+		\SiteFerry\Import\Undo_Copy::queue( $content . '/plugins/one' );
+		\SiteFerry\Import\Undo_Copy::queue( $content . '/uploads/siteferry-0123456789ab/jobs/../../2024' );
+		\SiteFerry\Import\Undo_Copy::queue( '', 'wp_' );
+		Sf_Test::same( array(), \SiteFerry\Import\Undo_Copy::queued(), 'nothing outside is queued:' );
+		for ( $i = 0; $i < 300; $i++ ) {
+			sf_item( $job->path( 'rollback' ) . '/many/' . $i, 'x' );
+		}
+		\SiteFerry\Import\Undo_Copy::queue( $job->path( 'rollback' ) );
+		$slices = 0;
+		while ( ! \SiteFerry\Import\Undo_Copy::work( 0.0 ) && $slices < 5000 ) {
+			++$slices;
+		}
+		Sf_Test::ok( ! is_dir( $job->path( 'rollback' ) ), 'removed in ' . ( $slices + 1 ) . ' slices' );
+		Sf_Test::same( 'backup one', sf_whose( $content . '/plugins/one' ), 'what was outside stays:' );
 	}
 );
 

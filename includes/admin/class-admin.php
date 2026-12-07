@@ -581,8 +581,8 @@ final class Admin {
 						<span class="description"><?php esc_html_e( 'This single-site backup becomes a new site of the network: its folder name, or its subdomain on a subdomain network. Nothing of the network is replaced. Users whose e-mail address the network already has are matched to those users (their passwords and rights stay); the others are added with their own passwords.', 'siteferry' ); ?></span>
 					</p>
 					<p class="sf-safety" id="siteferry-safety-row" hidden>
-						<label><input type="checkbox" id="siteferry-safety" checked> <strong><?php esc_html_e( 'Make a safety backup of this site first (recommended)', 'siteferry' ); ?></strong></label>
-						<span class="description"><?php esc_html_e( 'A whole-site backup of this site as it is now, so you can undo the restore. It takes about as long as a normal backup and needs room for one.', 'siteferry' ); ?></span>
+						<label><input type="checkbox" id="siteferry-safety"> <strong><?php esc_html_e( 'Also save this site as a backup file first', 'siteferry' ); ?></strong></label>
+						<span class="description"><?php esc_html_e( 'Not needed to undo: what the restore replaces is kept on this server for 7 days, and "Undo this restore" puts it back in seconds. A backup file can also be restored elsewhere, but it takes about as long as a normal backup.', 'siteferry' ); ?></span>
 					</p>
 					<p class="sf-caution" id="siteferry-confirm-row" hidden><label><input type="checkbox" id="siteferry-confirm-check"> <span id="siteferry-confirm-text"></span></label></p>
 					<p class="sf-actions sf-restore-actions">

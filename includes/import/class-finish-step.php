@@ -8,7 +8,6 @@
 
 namespace SiteFerry\Import;
 
-use SiteFerry\Archive\Io;
 use SiteFerry\Jobs\Job;
 use SiteFerry\Jobs\Slice_Budget;
 use SiteFerry\Jobs\Step;
@@ -16,7 +15,9 @@ use SiteFerry\Jobs\Step;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Drops the old tables, deletes the replaced files and the staging folder, and records the result.
+ * Records the result. What the restore replaced (its job's rollback folder and old tables) is kept
+ * for "Undo this restore" (see Undo_Copy); the staging folder is removed after the restore reports
+ * done, by WP-Cron, so a big site does not wait for thousands of files to be deleted.
  */
 final class Finish_Step implements Step {
 
@@ -27,14 +28,6 @@ final class Finish_Step implements Step {
 	 * @param Slice_Budget $budget Work limit (unused).
 	 */
 	public function run( Job $job, Slice_Budget $budget ): bool {
-		global $wpdb;
-
-		Database_Step::drop_prefixed( $wpdb, (string) $job->option( 'old_prefix' ) );
-		Io::remove_tree( $job->path( 'rollback' ) );
-		Io::remove_tree( Extract_Step::staging( $job ) );
-		$job->delete_file( 'extracted.sha256' );
-		$job->delete_file( Swap_Step::JOURNAL );
-
 		$inspect = $job->state( 'inspect' );
 		$replace = $job->state( 'replace' );
 		$loaded  = (array) $job->state( 'database' )['tables'];
@@ -57,28 +50,21 @@ final class Finish_Step implements Step {
 				)
 			)
 		);
-		// "Undo this restore" restores the safety backup made before it; a restore without one has
-		// nothing to undo with (an earlier safety backup stays an ordinary backup).
+		// "Undo this restore" moves back what this restore replaced (kept for a few days), or, once
+		// that is gone, restores the safety backup made before it, when one was made.
 		$result = $job->result();
-		$safety = isset( $result['safety'] ) ? $result['safety'] : null;
-		if ( '' !== (string) $job->option( 'new_site', '' ) ) {
-			// A new site of the network replaced nothing: an earlier restore's undo point stays.
-			$safety = false;
-		} elseif ( is_array( $safety ) ) {
-			update_option(
-				Import::UNDO_OPTION,
-				array(
-					'safety' => (string) $safety['name'],
-					'backup' => basename( (string) $job->option( 'archive' ) ),
-					'time'   => time(),
-					'from'   => $inspect['source']['home'],
-					'to'     => $inspect['target']['home'],
-				),
-				false
+		$undo   = null;
+		if ( '' === (string) $job->option( 'new_site', '' ) ) {
+			// (A new site of the network replaced nothing: an earlier restore's undo point stays.)
+			$undo = array(
+				'safety' => isset( $result['safety']['name'] ) ? (string) $result['safety']['name'] : '',
+				'backup' => basename( (string) $job->option( 'archive' ) ),
+				'time'   => time(),
+				'from'   => $inspect['source']['home'],
+				'to'     => $inspect['target']['home'],
 			);
-		} else {
-			delete_option( Import::UNDO_OPTION );
 		}
+		Undo_Copy::keep( $job, $undo );
 
 		// A move that changed the address: the checklist looks for what still points to the old site.
 		if ( '' === (string) $job->option( 'new_site', '' ) && ! $partial ) {
@@ -87,7 +73,7 @@ final class Finish_Step implements Step {
 
 		\SiteFerry\Review::count( 'restores' );
 		$job->set_progress( __( 'Import complete', 'siteferry' ), 1, 1 );
-		$job->log( 'info', 'Import complete; rollback copies removed.' );
+		$job->log( 'info', 'Import complete; what it replaced is kept for undoing it.' );
 		\SiteFerry\Hooks::action( 'siteferry_import_done', $job, $job->result()['imported'] );
 		return true;
 	}

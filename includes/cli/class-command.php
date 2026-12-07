@@ -304,9 +304,13 @@ final class Command {
 	 * [--force]
 	 * : Import even if the backup comes from a newer WordPress than this site runs.
 	 *
+	 * [--safety-backup]
+	 * : Also save this site as a backup file first (takes about as long as a backup). Not needed to
+	 * undo: what the import replaces is kept on this server for 7 days, and `wp siteferry undo`
+	 * puts it back.
+	 *
 	 * [--skip-safety-backup]
-	 * : Do not make a safety backup of this site first. (By default SiteFerry backs up the whole
-	 * site as it is before anything changes, so the import can be undone by restoring that backup.)
+	 * : No safety backup file (the default; kept for older scripts).
 	 *
 	 * [--password[=<password>]]
 	 * : Password of a protected backup (.enc). Without a value it is taken from the
@@ -336,7 +340,7 @@ final class Command {
 	 * : Do not ask for confirmation.
 	 *
 	 * [--porcelain]
-	 * : Print only the name of the safety backup made first (nothing when there is none). Needs --yes.
+	 * : Print only the name of the safety backup file made first (nothing when there is none). Needs --yes.
 	 *
 	 * [--format=<format>]
 	 * : json: print only a JSON object (ok, name, from, to, tables, files, rows_changed, partial,
@@ -375,7 +379,7 @@ final class Command {
 			'include_mu_plugins' => (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'include-mu-plugins', false ),
 			'include_drop_ins'   => (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'include-drop-ins', false ),
 			'force'              => (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'force', false ),
-			'safety'             => ! \WP_CLI\Utils\get_flag_value( $assoc_args, 'skip-safety-backup', false ),
+			'safety'             => \WP_CLI\Utils\get_flag_value( $assoc_args, 'safety-backup', false ) && ! \WP_CLI\Utils\get_flag_value( $assoc_args, 'skip-safety-backup', false ),
 			'password'           => self::password( $assoc_args ),
 			'new_site'           => (string) \WP_CLI\Utils\get_flag_value( $assoc_args, 'as-new-site', '' ),
 		) + self::restore_parts( $assoc_args );
@@ -421,7 +425,10 @@ final class Command {
 		$result = $job->result();
 		$safety = isset( $result['safety']['name'] ) ? (string) $result['safety']['name'] : '';
 		if ( '' !== $safety ) {
-			Output::note( $mode, sprintf( 'Safety backup of the site as it was: %s. Restore it to undo this import.', $safety ) );
+			Output::note( $mode, sprintf( 'Safety backup of the site as it was: %s.', $safety ) );
+		}
+		if ( ! isset( $result['merged'] ) ) {
+			Output::note( $mode, sprintf( 'The site as it was is kept on this server for %d days; `wp siteferry undo` puts it back.', \SiteFerry\Import\Undo_Copy::KEEP_DAYS ) );
 		}
 		$imported = $result['imported'];
 		if ( isset( $result['merged'] ) ) {
@@ -469,6 +476,72 @@ final class Command {
 				human_time_diff( 0, max( 1, $imported['seconds'] ) )
 			);
 		Output::done( $mode, $fields, $safety, $message, $job->warnings() );
+	}
+
+	/**
+	 * Undoes the last restore: puts back the site as it was before it, kept on this server for a
+	 * few days after a restore. Takes seconds; a file in use by another program stops it with
+	 * nothing changed.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--discard]
+	 * : Keep the restore instead: remove the site as it was before it (no undo after that).
+	 *
+	 * [--yes]
+	 * : Do not ask for confirmation.
+	 *
+	 * [--format=<format>]
+	 * : json: print only a JSON object (ok, undone, left). Needs --yes. Same as --json.
+	 *
+	 * [--json]
+	 * : The same as --format=json.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp siteferry undo
+	 *     wp siteferry undo --discard --yes
+	 *
+	 * @param string[] $args       Positional arguments (none).
+	 * @param array    $assoc_args Options.
+	 */
+	public function undo( $args, $assoc_args ): void {
+		unset( $args );
+		$mode = Output::mode( $assoc_args );
+		if ( Output::HUMAN !== $mode && empty( $assoc_args['yes'] ) ) {
+			Output::fail( $mode, '--json needs --yes (it cannot ask for confirmation).' );
+		}
+		$undo = \SiteFerry\Import\Import::undo_point();
+		if ( null === $undo || empty( $undo['kept'] ) ) {
+			$safety = null !== $undo ? (string) $undo['safety'] : '';
+			Output::fail( $mode, 'The site as it was before the last restore is not kept on this server' . ( '' !== $safety ? sprintf( '; restore the safety backup %s to undo it.', $safety ) : '.' ) );
+		}
+		$when = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $undo['time'] );
+		if ( ! empty( $assoc_args['discard'] ) ) {
+			WP_CLI::confirm( sprintf( 'Keep the restore of %s (%s) and remove the site as it was before it? It cannot be undone after that.', $undo['backup'], $when ), $assoc_args );
+			\SiteFerry\Import\Undo_Copy::dismiss();
+			\SiteFerry\Import\Undo_Copy::work( 300.0 );
+			Output::done( $mode, array( 'undone' => false ), '', 'Kept the restore; the site as it was before it is removed.' );
+			return;
+		}
+		WP_CLI::confirm( sprintf( 'Undo the restore of %s (%s)? This site goes back to how it was just before it; changes made since are lost.', $undo['backup'], $when ), $assoc_args );
+		try {
+			$done = \SiteFerry\Import\Undo_Copy::undo();
+		} catch ( \Throwable $e ) {
+			Output::fail( $mode, $e->getMessage() );
+			return;
+		}
+		\SiteFerry\Import\Undo_Copy::work( 300.0 );
+		$message = array() === $done['left'] ? 'Restore undone: the site is as it was before it.' : 'Restore undone, but these did not come back: ' . implode( '; ', array_slice( $done['left'], 0, 10 ) );
+		Output::done(
+			$mode,
+			array(
+				'undone' => true,
+				'left'   => $done['left'],
+			),
+			'',
+			$message
+		);
 	}
 
 	/**

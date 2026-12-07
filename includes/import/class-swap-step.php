@@ -121,9 +121,9 @@ final class Swap_Step implements Step {
 		// restore may leave the options, or the whole database, as they are).
 		$loaded = (array) $job->state( 'database' )['tables'];
 		if ( in_array( $temp . 'options', $loaded, true ) ) {
-			$this->keep_own_settings( $wpdb, $temp, $live, (string) $job->option( 'own_plugin' ) );
+			self::keep_own_settings( $wpdb, $temp, $live, (string) $job->option( 'own_plugin' ) );
 		}
-		$this->keep_network_activation( $wpdb, $temp, $loaded, (bool) $job->option( 'own_network', false ) );
+		self::keep_network_activation( $wpdb, $temp, $loaded, (bool) $job->option( 'own_network', false ) );
 
 		// 3. Tables.
 		$existing = array_flip( Raw_Query::column( $wpdb, 'SHOW TABLES LIKE ' . Raw_Query::quote( $wpdb, addcslashes( $live, '_%\\' ) . '%' ) ) );
@@ -220,7 +220,7 @@ final class Swap_Step implements Step {
 	 * @param string $live   Live prefix.
 	 * @param string $plugin SiteFerry's basename if it is active, else ''.
 	 */
-	private function keep_own_settings( $db, string $temp, string $live, string $plugin ): void {
+	public static function keep_own_settings( $db, string $temp, string $live, string $plugin ): void {
 		$imported = Sql::identifier( $temp . 'options' );
 		$current  = Sql::identifier( $live . 'options' );
 		Raw_Query::run(
@@ -259,7 +259,7 @@ final class Swap_Step implements Step {
 	 * @param string[] $loaded         Loaded temporary tables.
 	 * @param bool     $network_active Whether SiteFerry is network-activated here.
 	 */
-	private function keep_network_activation( $db, string $temp, array $loaded, bool $network_active ): void {
+	public static function keep_network_activation( $db, string $temp, array $loaded, bool $network_active ): void {
 		$plugin = \SiteFerry\Plugin::basename();
 		// A network: SiteFerry stays network-activated if it was.
 		if ( $network_active && in_array( $temp . 'sitemeta', (array) $loaded, true ) ) {

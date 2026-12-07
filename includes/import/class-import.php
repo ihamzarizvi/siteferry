@@ -22,16 +22,16 @@ defined( 'ABSPATH' ) || exit;
  * Creates import jobs.
  *
  * Steps: inspect the backup (manifest, versions, disk space, replacements), wait for
- * confirmation, make a safety backup of the site as it is (unless declined), stage the files,
+ * confirmation, make a safety backup file of the site as it is (when asked for), stage the files,
  * verify their checksums, load the database into temporary tables, search-replace, swap tables
- * and files under maintenance mode, then remove the old copies. Until the swap the live site is
- * untouched; a failure after it puts everything back.
+ * and files under maintenance mode, and keep what was replaced for undoing (Undo_Copy). Until the
+ * swap the live site is untouched; a failure after it puts everything back.
  */
 final class Import {
 
 	const STEPS = array( 'import.inspect', 'import.confirm', 'import.safety', 'import.extract', 'import.verify', 'import.database', 'import.replace', 'import.swap', 'import.finish' );
 
-	/** The last restore and the safety backup made before it, for "Undo this restore". */
+	/** The last restore and what can undo it, for "Undo this restore". */
 	const UNDO_OPTION = 'siteferry_undo';
 
 	/** Option names a caller may set, with defaults. */
@@ -42,7 +42,7 @@ final class Import {
 		'include_drop_ins'   => false,
 		'force'              => false,
 		'confirmed'          => false,
-		'safety'             => true,
+		'safety'             => false,
 		// Partial restore: the database (all tables, or only these) and the files (all, or only
 		// these paths in wp-content: a top-level item, or one plugin or theme).
 		'restore_database'   => true,
@@ -124,24 +124,35 @@ final class Import {
 		}
 		$job->set_state( 'confirm', array( 'confirmed' => true ) + ( null === $safety ? array() : array( 'safety' => $safety ) ) );
 		$job->set_status( Job::STATUS_PENDING );
-		$job->log( 'info', 'Import confirmed' . ( Safety_Step::wanted( $job ) ? '.' : ', without a safety backup.' ) );
+		$job->log( 'info', 'Import confirmed' . ( Safety_Step::wanted( $job ) ? ', with a safety backup file first.' : '.' ) );
 		$job->save();
 	}
 
 	/**
-	 * The last restore, while the safety backup made before it is still here: safety (its file
-	 * name), backup (what was restored), time, from, to. Null otherwise.
+	 * The last restore while it can still be undone: job (whose kept copy undoes it, see
+	 * Undo_Copy; '' once that is gone), safety (the file name of a safety backup made before it,
+	 * or ''), kept (whether the kept copy is here), expires (when it goes), backup (what was
+	 * restored), time, from, to. Null otherwise.
 	 */
 	public static function undo_point(): ?array {
 		$undo = get_option( self::UNDO_OPTION );
-		if ( ! is_array( $undo ) || empty( $undo['safety'] ) ) {
+		if ( ! is_array( $undo ) || ! isset( $undo['time'] ) ) {
 			return null;
 		}
-		$dir = Storage::existing_backups_dir();
-		if ( null === $dir || ! is_file( $dir . '/' . $undo['safety'] ) ) {
-			return null;
+		$undo['job']    = isset( $undo['job'] ) ? (string) $undo['job'] : '';
+		$undo['safety'] = isset( $undo['safety'] ) ? (string) $undo['safety'] : '';
+		$undo['kept']   = '' !== $undo['job'] && time() < Undo_Copy::expires( $undo ) && Undo_Copy::usable( $undo['job'] );
+		if ( ! $undo['kept'] ) {
+			$undo['job'] = '';
 		}
-		return $undo;
+		$undo['expires'] = $undo['kept'] ? Undo_Copy::expires( $undo ) : 0;
+		if ( '' !== $undo['safety'] ) {
+			$dir = Storage::existing_backups_dir();
+			if ( null === $dir || ! is_file( $dir . '/' . $undo['safety'] ) ) {
+				$undo['safety'] = '';
+			}
+		}
+		return $undo['kept'] || '' !== $undo['safety'] ? $undo : null;
 	}
 
 	/**

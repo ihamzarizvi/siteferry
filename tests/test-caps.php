@@ -98,6 +98,7 @@ Sf_Test::run(
 			'activity_csv'   => 'view',
 			'cancel'         => 'stop',
 			'retry_rollback' => 'restore',
+			'undo_restore'   => 'restore',
 			'confirm'        => 'confirm',
 			'move_chunk'     => 'key',
 			'fix_checklist'  => 'fix',

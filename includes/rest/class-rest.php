@@ -149,6 +149,7 @@ final class Rest {
 			array( '/schedule/password-reminder', WP_REST_Server::DELETABLE, 'snooze_password_reminder', $settings ),
 			array( '/forecast', WP_REST_Server::READABLE, 'forecast', $backup ),
 			array( '/undo/dismiss', WP_REST_Server::CREATABLE, 'dismiss_undo', $restore ),
+			array( '/undo/restore', WP_REST_Server::CREATABLE, 'undo_restore', $restore ),
 			array( '/review', WP_REST_Server::CREATABLE, 'answer_review', $view ),
 			array( '/staging', WP_REST_Server::READABLE, 'staging', $view ),
 			array( '/staging', WP_REST_Server::CREATABLE, 'start_staging', $settings ),
@@ -1138,11 +1139,25 @@ final class Rest {
 	}
 
 	/**
-	 * Forgets the offer to undo the last restore (the safety backup stays in the list).
+	 * Forgets the offer to undo the last restore: the site as it was before it is removed (after,
+	 * by WP-Cron); a safety backup stays in the list.
 	 */
 	public static function dismiss_undo(): array {
-		delete_option( Import::UNDO_OPTION );
+		\SiteFerry\Import\Undo_Copy::dismiss();
 		return array( 'undo' => null );
+	}
+
+	/**
+	 * Undoes the last restore from the site as it was before it, kept on this server. Says what
+	 * did not come back (normally nothing).
+	 */
+	public static function undo_restore(): array {
+		$done = \SiteFerry\Import\Undo_Copy::undo();
+		return array(
+			'undone' => true,
+			'left'   => array_slice( $done['left'], 0, 10 ),
+			'more'   => max( 0, count( $done['left'] ) - 10 ),
+		);
 	}
 
 	/**

@@ -32,7 +32,7 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 = Restore with confidence =
 
 * **Preview first:** SiteFerry checks the backup and shows what will change before anything is touched.
-* **Safety backup and Undo:** your site is backed up before a restore, so you can undo it.
+* **Undo:** what a restore replaces is kept on your server for 7 days, so **Undo this restore** puts your site back in seconds.
 * **Partial restore:** bring back only the database, one table, one plugin, one theme or single files.
 * **Automatic rollback:** if a restore fails halfway, the site is put back as it was.
 
@@ -71,7 +71,7 @@ No. SiteFerry has no limit of its own on site or backup size. Uploading a backup
 
 = How do I restore a backup? =
 
-On the Backups tab, click **Restore** next to the backup. SiteFerry checks it, shows what will change and asks you to confirm. A safety backup of the site is made first, so the Backups tab can offer **Undo this restore** afterwards.
+On the Backups tab, click **Restore** next to the backup. SiteFerry checks it, shows what will change and asks you to confirm. What the restore replaces is kept on the server for 7 days, so the Backups tab can offer **Undo this restore** afterwards. If you also want the old site as a backup file, tick **Also save this site as a backup file first**.
 
 = How do I move my site to a new host or domain? =
 
@@ -172,7 +172,7 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 == Screenshots ==
 
 1. Back up the whole site in one click and see every backup, with where each copy is stored.
-2. Before a restore, SiteFerry checks the backup and shows what will change. A safety backup lets you undo it.
+2. Before a restore, SiteFerry checks the backup and shows what will change. Undo this restore puts the site back in seconds.
 3. Choose what goes into a backup, and see its size and how long it takes before you start.
 4. Storage: Amazon S3 and S3-compatible services, FTP/FTPS servers, Google Drive and Dropbox.
 5. Automatic backups: daily, weekly or monthly, to one or more storages, with how safe the copies are.
@@ -181,6 +181,11 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 8. After a move or restore, check the site for common problems, with fixes you run with one click.
 
 == Changelog ==
+
+= 0.49.0 =
+* Faster restores: no full backup of the site is made first anymore. What the restore replaces (files and tables) is kept on the server for 7 days instead, and **Undo this restore** puts it back in seconds. A backup file of the site first is still one tick away.
+* The clean-up after a restore runs in the background, so the restore reports done sooner.
+* WP-CLI: `wp siteferry undo` (and `--discard`); `wp siteferry import --safety-backup` for a backup file first.
 
 = 0.48.2 =
 * Restores on Windows work while an editor such as VS Code has a file of the theme or a plugin open: a folder that cannot be moved as a whole (because a program is watching a folder in it) stays, and what is in it is replaced item by item.

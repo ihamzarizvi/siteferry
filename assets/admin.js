@@ -3358,7 +3358,7 @@
 		}
 		restore = { item, mine: ours( item ), host: hostOf( item.source ), name: item.local ? item.name : null, job: null, phase: 'open', seq: 0, partial: partial || null, password: null, holds: item.holds || null };
 		const paths = partial ? partial.options.restore_paths || [] : [];
-		$( 'siteferry-safety' ).checked = true;
+		$( 'siteferry-safety' ).checked = false;
 		$( 'siteferry-replace-url' ).value = '';
 		// Must-use plugins and drop-ins ticked on purpose are copied.
 		$( 'siteferry-include-mu' ).checked = paths.indexOf( 'mu-plugins' ) !== -1;
@@ -3849,12 +3849,19 @@
 			}
 			view.finish( true, title, [
 				el( 'p', { text: done } ),
+				...( job.result.merged
+					? []
+					: [
+							el( 'p', {
+								text: __( 'The site as it was before is kept on this server for 7 days: "Undo this restore" on the Backups tab puts it back in seconds.', 'siteferry' ),
+							} ),
+					  ] ),
 				...( safety
 					? [
 							el( 'p', {
 								text: sprintf(
 									/* translators: %s: size such as 12 MB */
-									__( 'A safety backup of the site as it was before (%s) is in the list. To undo, use "Undo this restore" on the Backups tab, or restore that backup.', 'siteferry' ),
+									__( 'A safety backup file of the site as it was before (%s) is in the list too.', 'siteferry' ),
 									bytes( safety.size )
 								),
 							} ),
@@ -7386,7 +7393,10 @@
 		}
 	}
 
-	/** After a restore with a safety backup: offers to undo it by restoring that backup. */
+	/**
+	 * After a restore: offers to undo it, from the site as it was before (kept on this server for
+	 * a few days), or else by restoring the safety backup made before it.
+	 */
 	function renderUndo( undo ) {
 		const box = $( 'siteferry-undo' );
 		if ( ! undo ) {
@@ -7410,14 +7420,60 @@
 								when( undo.time, true )
 						  ),
 				} ),
-				' ' + __( 'A safety backup of the site as it was just before is kept. Changed your mind?', 'siteferry' ),
+				' ' +
+					( undo.kept
+						? sprintf(
+								/* translators: %s: a date, such as Dec 14 */
+								__( 'The site as it was just before is kept on this server until %s. Changed your mind?', 'siteferry' ),
+								new Date( undo.expires * 1000 ).toLocaleDateString( undefined, { month: 'short', day: 'numeric' } )
+						  )
+						: __( 'A safety backup of the site as it was just before is kept. Changed your mind?', 'siteferry' ) ),
 			] ),
 			el( 'p', { class: 'sf-actions' }, [
-				button( __( 'Undo this restore', 'siteferry' ), () => undoRestore( undo ), 'button button-primary' ),
-				button( __( 'Keep it as it is', 'siteferry' ), dismissUndo, 'button sf-quiet' ),
+				button( __( 'Undo this restore', 'siteferry' ), ( event ) => ( undo.kept ? undoKept( undo, event.currentTarget ) : undoRestore( undo ) ), 'button button-primary' ),
+				button( __( 'Keep it as it is', 'siteferry' ), () => dismissUndo( undo ), 'button sf-quiet' ),
 			] )
 		);
 		box.hidden = false;
+	}
+
+	/** Puts back the site as it was before the last restore, from the copy kept on this server. */
+	async function undoKept( undo, trigger ) {
+		if ( ! window.confirm( __( 'Undo the last restore? This site goes back to how it was just before it, files and database. Changes made since then are lost.', 'siteferry' ) ) ) {
+			return;
+		}
+		const box = $( 'siteferry-undo' );
+		box.querySelectorAll( 'button' ).forEach( ( b ) => ( b.disabled = true ) );
+		if ( trigger ) {
+			trigger.textContent = __( 'Undoing…', 'siteferry' );
+		}
+		try {
+			const done = await api( 'POST', 'undo/restore' );
+			const left = done.left || [];
+			box.replaceChildren(
+				el( 'p', {}, [
+					el( 'strong', { text: __( 'Restore undone.', 'siteferry' ) } ),
+					' ' + __( 'This site is as it was just before it. You may need to log in again.', 'siteferry' ),
+				] ),
+				...( left.length
+					? [
+							el( 'p', { text: __( 'These did not come back:', 'siteferry' ) } ),
+							el(
+								'ul',
+								{ class: 'sf-job-left' },
+								left.map( ( item ) => el( 'li', { text: item } ) ).concat( done.more ? [ el( 'li', { text: sprintf( /* translators: %d: number of items */ __( 'And %d more (see the log in History).', 'siteferry' ), done.more ) } ) ] : [] )
+							),
+					  ]
+					: [] ),
+				el( 'p', { class: 'sf-actions' }, [ el( 'a', { class: 'button button-primary', href: cfg.loginUrl, text: __( 'Log in', 'siteferry' ) } ) ] )
+			);
+		} catch ( error ) {
+			box.querySelectorAll( 'button' ).forEach( ( b ) => ( b.disabled = false ) );
+			if ( trigger ) {
+				trigger.textContent = __( 'Undo this restore', 'siteferry' );
+			}
+			notice( error.message, 'error' );
+		}
 	}
 
 	/** Opens the restore panel for the safety backup made before the last restore. */
@@ -7435,11 +7491,16 @@
 		} );
 	}
 
-	async function dismissUndo() {
+	async function dismissUndo( undo ) {
 		try {
 			await api( 'POST', 'undo/dismiss' );
 			$( 'siteferry-undo' ).hidden = true;
-			notice( __( 'Kept as it is. The safety backup stays in the list until you delete it.', 'siteferry' ), 'success' );
+			notice(
+				undo && undo.safety
+					? __( 'Kept as it is. The safety backup stays in the list until you delete it.', 'siteferry' )
+					: __( 'Kept as it is. The copy of the site as it was before is being removed.', 'siteferry' ),
+				'success'
+			);
 		} catch ( error ) {
 			notice( error.message, 'error' );
 		}

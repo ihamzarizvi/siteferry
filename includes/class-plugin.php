@@ -30,6 +30,7 @@ final class Plugin {
 		Schedule\Schedule::register();
 		Schedule\Before_Updates::register();
 		Check\Recheck::register();
+		Import\Undo_Copy::register();
 		Admin\Admin_Bar::register();
 		Security\Caps::register();
 		if ( is_admin() ) {
