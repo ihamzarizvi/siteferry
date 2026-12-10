@@ -334,6 +334,31 @@ Sf_Test::run(
 );
 
 Sf_Test::run(
+	'a file chosen in the picker: its name and size, read in ranges; folders, Google documents, trashed files and bad ids refused',
+	static function () {
+		list( $driver, $transport ) = sf_gdrive();
+		sf_consent( $driver, $transport );
+		$data = random_bytes( 900000 );
+		sf_gsend( $driver, 'my old site.tar.gz', $data );
+		sf_gsend( $driver, 'gone-2026-01-01-000000000000.tar', 'x' );
+		$ids = array();
+		foreach ( $transport->google->files( true ) as $id => $file ) {
+			$ids[ $file['name'] ] = $id;
+		}
+		Sf_Test::same( array( 'name' => 'my old site.tar.gz', 'size' => 900000 ), $driver->file_info( $ids['my old site.tar.gz'] ), 'info:' );
+		Sf_Test::same( substr( $data, 500000, 1234 ), $driver->download_file( $ids['my old site.tar.gz'], 500000, 1234 ), 'a range:' );
+
+		$folder = (string) array_keys( $transport->google->folders() )[0];
+		sf_expect_storage_error( Storage_Exception::NOT_FOUND, static function () use ( $driver, $folder ) { $driver->file_info( $folder ); }, 'Google document or a folder' );
+		$driver->delete( 'gone-2026-01-01-000000000000.tar' );
+		sf_expect_storage_error( Storage_Exception::NOT_FOUND, static function () use ( $driver, $ids ) { $driver->file_info( $ids['gone-2026-01-01-000000000000.tar'] ); }, 'trash' );
+		sf_expect_storage_error( Storage_Exception::NOT_FOUND, static function () use ( $driver ) { $driver->file_info( '../../about' ); }, 'Unknown Google Drive file' );
+		sf_expect_storage_error( Storage_Exception::NOT_FOUND, static function () use ( $driver ) { $driver->download_file( 'a/b', 0, 1 ); }, 'Unknown Google Drive file' );
+		sf_expect_storage_error( Storage_Exception::NOT_FOUND, static function () use ( $driver ) { $driver->file_info( 'f00000000000000000000' ); }, '' );
+	}
+);
+
+Sf_Test::run(
 	'errors: rate limits and server errors are retried, a full Drive and a foreign upload host are not',
 	static function () {
 		list( $driver, $transport ) = sf_gdrive( array(), array(), $delays );

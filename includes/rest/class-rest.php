@@ -84,7 +84,11 @@ final class Rest {
 		$settings = static function (): bool {
 			return Caps::can( Caps::SETTINGS );
 		};
-		$job      = array( self::class, 'can_drive_job' );
+		// Google's file picker also serves to choose a backup to restore.
+		$picker   = static function (): bool {
+			return Caps::can( Caps::SETTINGS ) || Caps::can( Caps::RESTORE );
+		};
+		$job      =array( self::class, 'can_drive_job' );
 		$stop     = array( self::class, 'can_stop_job' );
 		$confirm  = array( self::class, 'can_confirm' );
 		$key      = array( self::class, 'can_receive' );
@@ -132,7 +136,9 @@ final class Rest {
 			array( '/storage/' . self::DEST, WP_REST_Server::DELETABLE, 'remove_storage', $settings ),
 			array( '/storage/' . self::DEST . '/test', WP_REST_Server::CREATABLE, 'test_storage', $settings ),
 			array( '/storage/' . self::DEST . '/test', WP_REST_Server::READABLE, 'test_progress', $settings ),
-			array( '/storage/gdrive/picker', WP_REST_Server::READABLE, 'gdrive_picker', $settings ),
+			array( '/storage/gdrive/picker', WP_REST_Server::READABLE, 'gdrive_picker', $picker ),
+			array( '/storage/gdrive/fetch-file', WP_REST_Server::CREATABLE, 'start_fetch_drive_file', $restore ),
+			array( '/fetch-link', WP_REST_Server::CREATABLE, 'start_fetch_link', $restore ),
 			array( '/storage/' . self::DEST . '/backups', WP_REST_Server::READABLE, 'remote_backups', $view ),
 			array( '/storage/' . self::DEST . '/backups/' . self::NAME, WP_REST_Server::DELETABLE, 'delete_remote', $restore ),
 			array( '/storage/' . self::DEST . '/send', WP_REST_Server::CREATABLE, 'start_send', $backup ),
@@ -1451,6 +1457,37 @@ final class Rest {
 		self::assert_idle();
 		$params = (array) $request->get_json_params();
 		list( $job, $token ) = Transfer::fetch( (string) $request['dest'], isset( $params['name'] ) ? (string) $params['name'] : '' );
+		return array(
+			'job'   => $job->summary(),
+			'token' => $token,
+		);
+	}
+
+	/**
+	 * Starts downloading a backup from a link (a Google Drive or Dropbox share link, or a direct
+	 * link to the file) into the backups folder.
+	 *
+	 * @param WP_REST_Request $request Request with "url" as JSON.
+	 */
+	public static function start_fetch_link( WP_REST_Request $request ): array {
+		self::assert_idle();
+		$params = (array) $request->get_json_params();
+		list( $job, $token ) = Transfer::fetch_link( isset( $params['url'] ) ? (string) $params['url'] : '' );
+		return array(
+			'job'   => $job->summary(),
+			'token' => $token,
+		);
+	}
+
+	/**
+	 * Starts downloading a file chosen in Google's file picker into the backups folder.
+	 *
+	 * @param WP_REST_Request $request Request with "id" (the Drive file id) as JSON.
+	 */
+	public static function start_fetch_drive_file( WP_REST_Request $request ): array {
+		self::assert_idle();
+		$params = (array) $request->get_json_params();
+		list( $job, $token ) = Transfer::fetch_drive_file( isset( $params['id'] ) ? (string) $params['id'] : '' );
 		return array(
 			'job'   => $job->summary(),
 			'token' => $token,

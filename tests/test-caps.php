@@ -78,7 +78,7 @@ Sf_Test::run(
 		$source = (string) file_get_contents( dirname( __DIR__ ) . '/includes/rest/class-rest.php' );
 		preg_match_all( "/array\\( '(\\/[^']*)'[^;]*?WP_REST_Server::[A-Z]+, '([a-z_]+)', \\$(\\w+) \\)/", $source, $routes, PREG_SET_ORDER );
 		Sf_Test::ok( count( $routes ) > 60, 'routes found: ' . count( $routes ) );
-		$allowed = array( 'view', 'backup', 'restore', 'settings', 'job', 'stop', 'confirm', 'key', 'fix' );
+		$allowed = array( 'view', 'backup', 'restore', 'settings', 'picker', 'job', 'stop', 'confirm', 'key', 'fix' );
 		$expect  = array(
 			'start_import'   => 'restore',
 			'delete_backup'  => 'restore',
@@ -99,6 +99,9 @@ Sf_Test::run(
 			'cancel'         => 'stop',
 			'retry_rollback' => 'restore',
 			'undo_restore'   => 'restore',
+			'start_fetch_link' => 'restore',
+			'start_fetch_drive_file' => 'restore',
+			'gdrive_picker'  => 'picker',
 			'confirm'        => 'confirm',
 			'move_chunk'     => 'key',
 			'fix_checklist'  => 'fix',

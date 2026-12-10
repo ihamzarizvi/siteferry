@@ -373,6 +373,20 @@ final class Admin {
 							<span class="sf-drop-main"><?php esc_html_e( 'Drop a backup file here, or choose one', 'siteferry' ); ?></span>
 							<span class="sf-drop-note"><?php esc_html_e( 'A .tar or .tar.gz made by SiteFerry, or a .wpress made by All-in-One WP Migration (without a password). Large files upload in pieces; an interrupted upload continues when you choose the same file again.', 'siteferry' ); ?></span>
 						</label>
+						<div class="sf-from-link" id="siteferry-from-link" hidden>
+							<form id="siteferry-link-form" class="sf-link-form" novalidate>
+								<label for="siteferry-link" class="sf-link-label"><?php esc_html_e( 'Or restore from a link', 'siteferry' ); ?></label>
+								<div class="sf-link-row">
+									<input type="url" id="siteferry-link" class="sf-link-input" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://drive.google.com/file/d/…" aria-describedby="siteferry-link-note">
+									<button type="submit" class="button sf-btn" id="siteferry-link-go"><span class="dashicons dashicons-admin-links" aria-hidden="true"></span><?php esc_html_e( 'Download and check', 'siteferry' ); ?></button>
+								</div>
+								<p class="description" id="siteferry-link-note"><?php esc_html_e( 'A Google Drive or Dropbox share link to the backup file (shared with "Anyone with the link"), or a direct link to it. SiteFerry downloads it to this server first; the link is not kept.', 'siteferry' ); ?></p>
+							</form>
+							<div class="sf-drive-pick" id="siteferry-drive-pick-row" hidden>
+								<button type="button" class="button sf-btn" id="siteferry-drive-pick"><span class="dashicons dashicons-cloud" aria-hidden="true"></span><?php esc_html_e( 'Choose from Google Drive', 'siteferry' ); ?></button>
+								<p class="description"><?php esc_html_e( 'Any backup file in your Google Drive, also one SiteFerry did not put there. Choosing it lets SiteFerry read that one file.', 'siteferry' ); ?></p>
+							</div>
+						</div>
 						<div class="sf-progress" id="siteferry-upload-progress" hidden></div>
 						<p id="siteferry-unfinished-uploads" class="description" hidden></p>
 					</div>

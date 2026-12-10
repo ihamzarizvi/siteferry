@@ -741,6 +741,55 @@ final class Gdrive_Driver implements Driver, Oauth_Driver {
 	}
 
 	/**
+	 * Name and size of a file chosen in Google's file picker (choosing it gives SiteFerry access to
+	 * that one file, wherever it is in the Drive).
+	 *
+	 * @param string $id File id.
+	 * @return array{name:string,size:int}
+	 * @throws Storage_Exception If it is not a file SiteFerry may read, or not a plain file.
+	 */
+	public function file_info( string $id ): array {
+		self::check_file_id( $id );
+		$data = self::json( $this->request( 'GET', $this->file_url( $id ) . '?' . self::query( array( 'fields' => 'id,name,size,mimeType,trashed' ) ) ) );
+		$type = isset( $data['mimeType'] ) ? (string) $data['mimeType'] : '';
+		if ( ! isset( $data['size'] ) || 0 === strpos( $type, 'application/vnd.google-apps.' ) ) {
+			throw new Storage_Exception( __( 'That is a Google document or a folder, not a backup file.', 'siteferry' ), Storage_Exception::NOT_FOUND );
+		}
+		if ( ! empty( $data['trashed'] ) ) {
+			throw new Storage_Exception( __( 'That file is in the Google Drive trash.', 'siteferry' ), Storage_Exception::NOT_FOUND );
+		}
+		return array(
+			'name' => isset( $data['name'] ) ? (string) $data['name'] : '',
+			'size' => (int) $data['size'],
+		);
+	}
+
+	/**
+	 * Bytes of a file chosen in Google's file picker.
+	 *
+	 * @param string $id     File id.
+	 * @param int    $offset First byte.
+	 * @param int    $length Bytes.
+	 * @throws Storage_Exception If the range cannot be read.
+	 */
+	public function download_file( string $id, int $offset, int $length ): string {
+		self::check_file_id( $id );
+		return $this->download_id( $id, $offset, $length );
+	}
+
+	/**
+	 * Refuses anything but a Drive file id.
+	 *
+	 * @param string $id File id.
+	 * @throws Storage_Exception If it is not one.
+	 */
+	private static function check_file_id( string $id ): void {
+		if ( ! preg_match( '/^[A-Za-z0-9_-]{10,200}$/', $id ) ) {
+			throw new Storage_Exception( __( 'Unknown Google Drive file.', 'siteferry' ), Storage_Exception::NOT_FOUND );
+		}
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * Backups are moved to the Drive trash (Google deletes them for good after 30 days).

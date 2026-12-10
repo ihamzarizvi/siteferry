@@ -230,6 +230,58 @@ final class Storage_Command {
 	}
 
 	/**
+	 * Downloads a backup from a link into SiteFerry's backups folder.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <url>
+	 * : A Google Drive or Dropbox share link to the backup file (shared with anyone who has the
+	 * link), or a direct link to it. The server must allow downloading it in ranges.
+	 *
+	 * [--porcelain]
+	 * : Print only the path of the downloaded backup.
+	 *
+	 * [--format=<format>]
+	 * : json: print only a JSON object (ok, name, path, size, from, warnings). Same as --json.
+	 *
+	 * [--json]
+	 * : The same as --format=json.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp siteferry storage fetch-link "https://drive.google.com/file/d/FILE_ID/view?usp=sharing"
+	 *     wp siteferry import "$(wp siteferry storage fetch-link https://example.com/site.tar.gz --porcelain)"
+	 *
+	 * @subcommand fetch-link
+	 *
+	 * @param string[] $args       Positional arguments.
+	 * @param array    $assoc_args Options.
+	 */
+	public function fetch_link( $args, $assoc_args ): void {
+		$mode = Output::mode( $assoc_args );
+		$this->run(
+			$mode,
+			static function () use ( $args ) {
+				return Transfer::fetch_link( (string) $args[0] );
+			},
+			static function ( Job $job ): array {
+				$fetched = $job->result()['fetched'];
+				$path    = Storage::backups_dir() . '/' . $fetched['name'];
+				return array(
+					array(
+						'name' => (string) $fetched['name'],
+						'path' => $path,
+						'size' => (int) $fetched['size'],
+						'from' => (string) $fetched['from'],
+					),
+					$path,
+					sprintf( 'Downloaded %s (%s) from %s to %s.', $fetched['name'], size_format( $fetched['size'], 1 ), $fetched['from'], Storage::backups_dir() ),
+				);
+			}
+		);
+	}
+
+	/**
 	 * Deletes a backup from there.
 	 *
 	 * ## OPTIONS

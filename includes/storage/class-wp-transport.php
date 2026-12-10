@@ -20,6 +20,36 @@ defined( 'ABSPATH' ) || exit;
 final class Wp_Transport implements Transport {
 
 	/**
+	 * More arguments for wp_remote_request() (for links: a size limit, no private addresses).
+	 *
+	 * @var array
+	 */
+	private $extra;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param array $extra More arguments for wp_remote_request().
+	 */
+	public function __construct( array $extra = array() ) {
+		$this->extra = $extra;
+	}
+
+	/**
+	 * A transport for links pasted by the user: answers are cut off after one range (8 MB, plus
+	 * room), and addresses on this server's private network are refused unless the
+	 * siteferry_link_allow_private filter allows them.
+	 */
+	public static function for_links(): self {
+		return new self(
+			array(
+				'limit_response_size' => 9437184,
+				'reject_unsafe_urls'  => ! apply_filters( 'siteferry_link_allow_private', false ),
+			)
+		);
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @param string               $method  HTTP method.
@@ -30,6 +60,9 @@ final class Wp_Transport implements Transport {
 	 * @throws Storage_Exception On network errors.
 	 */
 	public function request( string $method, string $url, array $headers, string $body = '', int $timeout = 60 ): array {
+		if ( ! empty( $this->extra['reject_unsafe_urls'] ) && ! wp_http_validate_url( $url ) ) {
+			throw new Storage_Exception( sprintf( /* translators: %s: a host name */ __( 'SiteFerry does not download from %s: links must lead to a public address on port 80, 443 or 8080, not to this server or its private network.', 'siteferry' ), (string) wp_parse_url( $url, PHP_URL_HOST ) ), Storage_Exception::CONFIG );
+		}
 		$response = wp_remote_request(
 			$url,
 			array(
@@ -41,7 +74,7 @@ final class Wp_Transport implements Transport {
 				'decompress'  => false,
 				'sslverify'   => true,
 				'user-agent'  => 'SiteFerry/' . SITEFERRY_VERSION,
-			)
+			) + $this->extra
 		);
 		if ( is_wp_error( $response ) ) {
 			throw new Storage_Exception( sprintf( /* translators: %s: the reason */ __( 'Network error: %s', 'siteferry' ), $response->get_error_message() ), Storage_Exception::TRANSIENT );

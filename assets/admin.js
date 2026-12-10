@@ -1383,6 +1383,7 @@
 		}
 		destinationsLoaded = true;
 		renderSendOptions();
+		renderFromLink();
 		if ( schedule ) {
 			renderScheduleWhere( false );
 			renderScheduleLine();
@@ -1614,13 +1615,13 @@
 
 	let pickerLoaded = null;
 
-	/** Google's folder picker script, loaded from Google only when a folder is chosen. */
+	/** Google's picker script, loaded from Google only when a folder or file is chosen there. */
 	function loadPicker() {
 		if ( ! pickerLoaded ) {
 			pickerLoaded = new Promise( ( resolve, reject ) => {
 				const fail = () => {
 					pickerLoaded = null;
-					reject( new Error( __( 'Google’s folder picker could not be loaded. Check the connection and try again.', 'siteferry' ) ) );
+					reject( new Error( __( 'Google’s picker could not be loaded. Check the connection and try again.', 'siteferry' ) ) );
 				};
 				const script = document.createElement( 'script' );
 				script.src = 'https://apis.google.com/js/api.js';
@@ -1631,6 +1632,22 @@
 			} );
 		}
 		return pickerLoaded;
+	}
+
+	/**
+	 * Shows a built Google picker. It takes the focus before it moves into place, which scrolls a
+	 * long page to its end; the page goes back to where the dialog is.
+	 */
+	function showPicker( picker ) {
+		const y = window.scrollY;
+		picker.setVisible( true );
+		[ 0, 150, 500 ].forEach( ( ms ) =>
+			setTimeout( () => {
+				if ( document.querySelector( '.picker-dialog' ) ) {
+					window.scrollTo( 0, y );
+				}
+			}, ms )
+		);
 	}
 
 	/**
@@ -1652,7 +1669,7 @@
 			await loadPicker();
 			const g = window.google.picker;
 			const view = new g.DocsView( g.ViewId.FOLDERS ).setIncludeFolders( true ).setSelectFolderEnabled( true ).setMimeTypes( 'application/vnd.google-apps.folder' ).setParent( 'root' );
-			new g.PickerBuilder()
+			showPicker( new g.PickerBuilder()
 				.addView( view )
 				.setOAuthToken( details.token )
 				.setDeveloperKey( details.api_key )
@@ -1687,8 +1704,7 @@
 					name.focus();
 					name.select();
 				} )
-				.build()
-				.setVisible( true );
+				.build() );
 		} catch ( error ) {
 			storageResult( form, false, [ el( 'p', { text: error.message } ) ] );
 		} finally {
@@ -3197,40 +3213,7 @@
 					)
 				)
 			);
-			await loadLocalBackups();
-			const item = items().find( ( entry ) => entry.name === name );
-			if ( item && ! item.error && ! ( restore && ( restore.phase === 'running' || restore.phase === 'fetch' ) ) ) {
-				// The file was chosen to restore it: straight on to the check and what would change.
-				view.finish( true, __( 'Uploaded and checked', 'siteferry' ), [] );
-				notice(
-					sprintf(
-						/* translators: %s: file name of the uploaded backup */
-						__( '%s is uploaded and kept in the list of backups. Nothing on this site has changed yet.', 'siteferry' ),
-						name
-					),
-					'success'
-				);
-				openRestore( item );
-				return;
-			}
-			const nodes = [
-				el(
-					'p',
-					{},
-					around(
-						sprintf(
-							/* translators: %s: file name of the uploaded backup */
-							__( '%s is in the list below. Nothing on this site has changed.', 'siteferry' ),
-							NODE_MARK
-						),
-						el( 'span', { class: 'sf-result-name', text: name } )
-					)
-				),
-			];
-			if ( item && item.error ) {
-				nodes.push( el( 'p', { text: item.error } ) );
-			}
-			view.finish( true, __( 'Uploaded and checked', 'siteferry' ), nodes );
+			await openArrived( view, name, false );
 		} catch ( error ) {
 			// A 403 without WordPress's own answer comes from a firewall in front of the site.
 			const firewall = 403 === error.status && ! error.code;
@@ -3246,6 +3229,177 @@
 				} ),
 			] );
 		}
+	}
+
+	/**
+	 * A backup that has just arrived (uploaded, or downloaded from a link or Google Drive): it was
+	 * chosen to restore it, so straight on to the check and what would change.
+	 */
+	async function openArrived( view, name, downloaded ) {
+		const title = downloaded ? __( 'Downloaded and checked', 'siteferry' ) : __( 'Uploaded and checked', 'siteferry' );
+		await loadLocalBackups();
+		const item = items().find( ( entry ) => entry.name === name );
+		if ( item && ! item.error && ! ( restore && ( restore.phase === 'running' || restore.phase === 'fetch' ) ) ) {
+			view.finish( true, title, [] );
+			notice(
+				sprintf(
+					downloaded
+						? /* translators: %s: file name of the downloaded backup */
+						  __( '%s is downloaded and kept in the list of backups. Nothing on this site has changed yet.', 'siteferry' )
+						: /* translators: %s: file name of the uploaded backup */
+						  __( '%s is uploaded and kept in the list of backups. Nothing on this site has changed yet.', 'siteferry' ),
+					name
+				),
+				'success'
+			);
+			openRestore( item );
+			return;
+		}
+		const nodes = [
+			el(
+				'p',
+				{},
+				around(
+					sprintf(
+						/* translators: %s: file name of the backup */
+						__( '%s is in the list below. Nothing on this site has changed.', 'siteferry' ),
+						NODE_MARK
+					),
+					el( 'span', { class: 'sf-result-name', text: name } )
+				)
+			),
+		];
+		if ( item && item.error ) {
+			nodes.push( el( 'p', { text: item.error } ) );
+		}
+		view.finish( true, title, nodes );
+	}
+
+	let fetchingArrival = false;
+
+	/**
+	 * Downloads a backup from a link or a file chosen in Google Drive into the backups folder,
+	 * then opens the restore check for it.
+	 */
+	async function fetchAndOpen( path, body, message, from ) {
+		if ( fetchingArrival ) {
+			return false;
+		}
+		fetchingArrival = true;
+		[ 'siteferry-link-go', 'siteferry-drive-pick' ].forEach( ( id ) => ( $( id ).disabled = true ) );
+		$( 'siteferry-unfinished-uploads' ).hidden = true; // The download shows its own progress.
+		const view = progressView( 'siteferry-upload-progress', [ from, __( 'This server', 'siteferry' ) ] );
+		view.start( message );
+		let ok = false;
+		try {
+			const started = await api( 'POST', path, { json: body } );
+			remember( started.job, started.token );
+			const job = await driveJob( started.job.id, started.token, progressHandler( view ) );
+			store.remove( JOB_KEY );
+			if ( job.status !== 'done' ) {
+				view.finish( false, __( 'Not downloaded', 'siteferry' ), [ el( 'p', { text: job.error } ), ...warningList( job ) ] );
+			} else {
+				ok = true;
+				await openArrived( view, job.result.fetched.name, true );
+			}
+		} catch ( error ) {
+			view.finish( false, __( 'Not downloaded', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
+		} finally {
+			fetchingArrival = false;
+			[ 'siteferry-link-go', 'siteferry-drive-pick' ].forEach( ( id ) => ( $( id ).disabled = false ) );
+			refreshUnfinished();
+		}
+		return ok;
+	}
+
+	/** What to call the place a pasted link points to, for the progress bar. */
+	function linkPlace( link ) {
+		const host = hostOf( link ).replace( /^www\./, '' );
+		if ( /^(drive|docs|drive\.usercontent)\.google\.com$/.test( host ) ) {
+			return 'Google Drive';
+		}
+		if ( host === 'dropbox.com' ) {
+			return 'Dropbox';
+		}
+		return host || __( 'The link', 'siteferry' );
+	}
+
+	async function onLinkSubmitted( event ) {
+		event.preventDefault();
+		const input = $( 'siteferry-link' );
+		const link = input.value.trim();
+		if ( ! link ) {
+			input.focus();
+			return;
+		}
+		const from = linkPlace( link );
+		const done = await fetchAndOpen(
+			'fetch-link',
+			{ url: link },
+			sprintf(
+				/* translators: %s: where the link points, such as Google Drive or example.com */
+				__( 'Downloading the backup from %s...', 'siteferry' ),
+				from
+			),
+			from
+		);
+		if ( done ) {
+			input.value = '';
+		}
+	}
+
+	/**
+	 * Opens Google's file picker to choose a backup anywhere in the Drive. Choosing a file gives
+	 * SiteFerry access to that one file (drive.file); then it is downloaded and checked.
+	 */
+	async function pickDriveBackup() {
+		const button = $( 'siteferry-drive-pick' );
+		button.disabled = true;
+		try {
+			const details = await api( 'GET', 'storage/gdrive/picker' );
+			await loadPicker();
+			const g = window.google.picker;
+			const view = new g.DocsView( g.ViewId.DOCS ).setIncludeFolders( true ).setSelectFolderEnabled( false ).setMode( g.DocsViewMode.LIST );
+			showPicker( new g.PickerBuilder()
+				.addView( view )
+				.setOAuthToken( details.token )
+				.setDeveloperKey( details.api_key )
+				.setAppId( details.app_id )
+				.setTitle( __( 'Choose a backup file to restore', 'siteferry' ) )
+				.setCallback( ( data ) => {
+					if ( data[ g.Response.ACTION ] !== g.Action.PICKED ) {
+						return;
+					}
+					const doc = data[ g.Response.DOCUMENTS ][ 0 ];
+					const d = destination( 'gdrive' );
+					fetchAndOpen(
+						'storage/gdrive/fetch-file',
+						{ id: doc[ g.Document.ID ] },
+						sprintf(
+							/* translators: %s: file name of the backup */
+							__( 'Downloading %s from Google Drive...', 'siteferry' ),
+							doc[ g.Document.NAME ]
+						),
+						d ? d.short : 'Google Drive'
+					);
+				} )
+				.build() );
+		} catch ( error ) {
+			notice( error.message, 'error' );
+		} finally {
+			button.disabled = fetchingArrival;
+		}
+	}
+
+	/** "Or restore from a link" for those who may restore; "Choose from Google Drive" once Drive is connected. */
+	function renderFromLink() {
+		const box = $( 'siteferry-from-link' );
+		if ( ! box ) {
+			return;
+		}
+		box.hidden = ! can( 'restore' );
+		const d = destination( 'gdrive' );
+		$( 'siteferry-drive-pick-row' ).hidden = ! ( d && d.ready && d.oauth && d.oauth.connected );
 	}
 
 	/** "Download in parts": links to each part of the backup on this server. */
@@ -7698,6 +7852,9 @@
 		}
 		$( 'siteferry-file' ).addEventListener( 'change', onFileChosen );
 		setUpDropZone();
+		$( 'siteferry-link-form' ).addEventListener( 'submit', onLinkSubmitted );
+		$( 'siteferry-drive-pick' ).addEventListener( 'click', pickDriveBackup );
+		renderFromLink();
 		$( 'siteferry-backups-refresh' ).addEventListener( 'click', loadBackups );
 		$( 'siteferry-search' ).addEventListener( 'input', ( event ) => {
 			filter.text = event.target.value.trim();

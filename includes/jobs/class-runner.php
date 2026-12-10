@@ -35,6 +35,7 @@ final class Runner {
 		'export.send'     => \SiteFerry\Storage\Send_Step::class,
 		'send.upload'     => \SiteFerry\Storage\Send_Step::class,
 		'fetch.download'  => \SiteFerry\Storage\Fetch_Step::class,
+		'fetch.link'      => \SiteFerry\Storage\Link_Step::class,
 		'import.wpress'   => \SiteFerry\Wpress\Import_Step::class,
 		'import.inspect'  => \SiteFerry\Import\Inspect_Step::class,
 		'import.confirm'  => \SiteFerry\Import\Confirm_Step::class,

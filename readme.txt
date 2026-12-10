@@ -33,6 +33,7 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 
 * **Preview first:** SiteFerry checks the backup and shows what will change before anything is touched.
 * **Undo:** what a restore replaces is kept on your server for 7 days, so **Undo this restore** puts your site back in seconds.
+* **Restore from a link:** paste a Google Drive or Dropbox share link, or a direct link to a backup file, or choose any backup file in your Google Drive.
 * **Partial restore:** bring back only the database, one table, one plugin, one theme or single files.
 * **Automatic rollback:** if a restore fails halfway, the site is put back as it was.
 
@@ -90,6 +91,10 @@ Click **Automatic backups** on the Backups tab, tick **Back up automatically** a
 = How do I back up to Google Drive or Dropbox? =
 
 Open the **Storage** tab, open Google Drive or Dropbox and click **Sign in**. SiteFerry can only see the files and folder it makes itself, nothing else in your account. Then choose that storage under **Backup options** or in **Automatic backups**.
+
+= Can I restore a backup that is in Google Drive or Dropbox? =
+
+Yes. Backups SiteFerry sent there are in the list on the Backups tab: click **Restore**. For any other backup file, open **Restore from a file** and paste its share link (shared with "Anyone with the link"), or, with Google Drive connected, click **Choose from Google Drive** and pick the file.
 
 = What happens if a backup or restore stops halfway? =
 
@@ -150,7 +155,7 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 = Google Drive =
 
 * **What and why:** Google's cloud storage for backup copies, used only if you connect Google Drive on the Storage tab.
-* **What is sent, and when:** when you connect, your browser signs in at Google (accounts.google.com) and this site exchanges the sign-in code for access tokens (oauth2.googleapis.com). When you (or a schedule you set) send, list, download or delete backups, SiteFerry uses the Drive API (www.googleapis.com) with the drive.file scope, so it only sees files it made and the folder you picked. When you click "Choose a folder in Drive", the Storage tab loads Google's folder picker from apis.google.com. When you disconnect, the token is revoked at oauth2.googleapis.com.
+* **What is sent, and when:** when you connect, your browser signs in at Google (accounts.google.com) and this site exchanges the sign-in code for access tokens (oauth2.googleapis.com). When you (or a schedule you set) send, list, download or delete backups, SiteFerry uses the Drive API (www.googleapis.com) with the drive.file scope, so it only sees files it made and the folder you picked. When you click "Choose a folder in Drive" on the Storage tab, or "Choose from Google Drive" under Restore from a file, SiteFerry loads Google's picker from apis.google.com; a file you choose there is then downloaded with the Drive API. When you disconnect, the token is revoked at oauth2.googleapis.com.
 * **Terms and privacy:** Google's [terms of service](https://policies.google.com/terms) and [privacy policy](https://policies.google.com/privacy).
 
 = Dropbox =
@@ -158,6 +163,11 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 * **What and why:** Dropbox's cloud storage for backup copies, used only if you connect Dropbox on the Storage tab.
 * **What is sent, and when:** when you connect, your browser signs in at Dropbox (www.dropbox.com) and this site exchanges the sign-in code for access tokens (api.dropboxapi.com). When you (or a schedule you set) send, list, download or delete backups, SiteFerry uses the Dropbox API (api.dropboxapi.com, content.dropboxapi.com) with access to its own app folder only.
 * **Terms and privacy:** Dropbox's [terms of service](https://www.dropbox.com/terms) and [privacy policy](https://www.dropbox.com/privacy).
+
+= Links you paste under "Restore from a file" =
+
+* **What and why:** to download a backup you shared from somewhere else, used only when you paste a link and click "Download and check".
+* **What is sent, and when:** this site requests the file at that link, nothing else and nothing about the site. A Google Drive share link is read from drive.usercontent.google.com (see Google's terms and privacy policy above); a Dropbox share link from www.dropbox.com and dl.dropboxusercontent.com (see Dropbox's above); any other link from the address you pasted, under that site's own terms. The link is not stored after the download.
 
 = SiteFerry sign-in service (auth.xsofty.com) =
 
@@ -181,6 +191,11 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 8. After a move or restore, check the site for common problems, with fixes you run with one click.
 
 == Changelog ==
+
+= 0.50.0 =
+* Restore from a link: under **Restore from a file**, paste a Google Drive or Dropbox share link (shared with "Anyone with the link") or a direct link to a backup file. SiteFerry downloads it in resumable pieces, then shows the restore check as for an upload.
+* **Choose from Google Drive**: once Google Drive is connected, pick any backup file in your Drive, also one SiteFerry did not put there.
+* WP-CLI: `wp siteferry storage fetch-link <url>`.
 
 = 0.49.0 =
 * Faster restores: no full backup of the site is made first anymore. What the restore replaces (files and tables) is kept on the server for 7 days instead, and **Undo this restore** puts it back in seconds. A backup file of the site first is still one tick away.

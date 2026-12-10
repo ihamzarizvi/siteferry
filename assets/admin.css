@@ -1723,6 +1723,50 @@
 	color: var(--sf-ink-soft);
 }
 
+/* "Or restore from a link" and "Choose from Google Drive" under the drop zone. */
+.sf-from-link {
+	display: grid;
+	gap: 14px;
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 1px solid var(--sf-rope);
+}
+
+.sf-link-form,
+.sf-drive-pick {
+	display: grid;
+	gap: 6px;
+	margin: 0;
+}
+
+.sf-link-label {
+	font-weight: 600;
+	color: var(--sf-text);
+}
+
+.sf-link-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+
+.siteferry .sf-link-input {
+	flex: 1 1 320px;
+	min-width: 0;
+	max-width: 640px;
+}
+
+.sf-link-form .description,
+.sf-drive-pick .description {
+	margin: 0;
+	max-width: 72ch;
+}
+
+.sf-drive-pick .button {
+	justify-self: start;
+}
+
 /* An unfinished upload per line, with its Discard link. */
 .siteferry .sf-unfinished {
 	display: block;
