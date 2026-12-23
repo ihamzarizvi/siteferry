@@ -46,6 +46,14 @@ Sf_Test::run(
 );
 
 Sf_Test::run(
+	'JSON keeps the error text around an invalid byte in a CLI argument',
+	static function () {
+		$json = Output::encode( array( 'ok' => false, 'error' => "Unknown --exclude value \"caf\xe9\"." ) );
+		Sf_Test::same( "Unknown --exclude value \"caf\u{FFFD}\".", json_decode( $json, true )['error'] );
+	}
+);
+
+Sf_Test::run(
 	'sizes: bytes outside a table',
 	static function () {
 		foreach ( array( 'json', 'csv', 'yaml', 'count' ) as $format ) {
