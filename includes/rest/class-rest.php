@@ -121,6 +121,7 @@ final class Rest {
 			array( '/activity/csv', WP_REST_Server::READABLE, 'activity_csv', $view ),
 			array( '/jobs/' . self::ID, WP_REST_Server::READABLE, 'job', $job ),
 			array( '/jobs/' . self::ID . '/run', WP_REST_Server::CREATABLE, 'run', $job ),
+			array( '/jobs/' . self::ID . '/read-ahead', WP_REST_Server::CREATABLE, 'read_ahead', $job ),
 			array( '/jobs/' . self::ID . '/confirm', WP_REST_Server::CREATABLE, 'confirm', $confirm ),
 			array( '/jobs/' . self::ID . '/cancel', WP_REST_Server::CREATABLE, 'cancel', $stop ),
 			array( '/jobs/' . self::ID . '/rollback', WP_REST_Server::CREATABLE, 'retry_rollback', $restore ),
@@ -1101,6 +1102,25 @@ final class Rest {
 		Schedule::after_slice( $job ); // A scheduled backup asks for its next slice itself.
 		\SiteFerry\Jobs\Background::after_slice( $job ); // So do a backup, a copy and a download someone started.
 		return $job->summary();
+	}
+
+	/**
+	 * Reads files a backup is about to pack, so they come from the server's memory then. Changes
+	 * nothing and returns nothing of them.
+	 *
+	 * @param WP_REST_Request $request Request with "offset", "part", "parts" and "seconds".
+	 */
+	public static function read_ahead( WP_REST_Request $request ): array {
+		ignore_user_abort( true );
+		return array(
+			'read' => \SiteFerry\Export\Pack_Step::read_ahead(
+				self::load_job( $request ),
+				max( 0, (int) $request->get_param( 'offset' ) ),
+				max( 0, (int) $request->get_param( 'part' ) ),
+				max( 1, (int) $request->get_param( 'parts' ) ),
+				new Slice_Budget( min( self::slice_seconds(), max( 1.0, (float) $request->get_param( 'seconds' ) ) ) )
+			),
+		);
 	}
 
 	/**

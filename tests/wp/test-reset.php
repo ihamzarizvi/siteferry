@@ -190,7 +190,9 @@ function sf_rt_run( string $mode, array $parts, array $tables ): Job {
 		)
 	);
 	$sf_jobs[]   = $job;
-	Runner::run_slice( $job, new Slice_Budget( 60.0 ) );
+	for ( $i = 0; $i < 3 && ! $job->finished(); $i++ ) {
+		Runner::run_slice( $job, new Slice_Budget( 60.0 ) ); // A full wipe takes two.
+	}
 	return $job;
 }
 
@@ -286,6 +288,56 @@ try {
 	);
 
 	Sf_Test::run(
+		'Full wipe: files go too, the backups, SiteFerry and the new theme stay; undo brings all back',
+		static function () {
+			global $sf_clone, $sf_work;
+			sf_rt_clone();
+			$sums = sf_rt_sums( $sf_clone );
+			$job  = sf_rt_run( Reset::WIPE, array(), array() );
+			Sf_Test::same( null, $job->error() );
+			$theme = array_unique( array( get_option( 'template' ), get_option( 'stylesheet' ) ) );
+			$files = sf_rt_files();
+			Sf_Test::same( array_map( static function ( $t ) { return 'themes/' . $t; }, $theme ), array_values( preg_grep( '#^themes/[^/]+$#', $files ) ) );
+			Sf_Test::same( array( 'plugins/' . SiteFerry\Plugin::folder() ), array_values( preg_grep( '#^plugins/[^/]+$#', $files ) ) );
+			Sf_Test::same( array( 'uploads', 'uploads/siteferry-0123456789abcdef', 'uploads/siteferry-0123456789abcdef/backup.tar' ), array_values( preg_grep( '#^uploads#', $files ) ) );
+			Sf_Test::same( '1', sf_rt_one( "SELECT COUNT(*) FROM {$sf_clone}users" ) );
+			Sf_Test::same( 'wipe', Import::undo_point()['kind'] );
+			// WordPress makes this month's folder again; undo puts the old one in its place.
+			wp_mkdir_p( "$sf_work/uploads/2024/06" );
+			Sf_Test::same( array(), Undo_Copy::undo()['left'] );
+			Sf_Test::same( $sums, sf_rt_sums( $sf_clone ), 'every table as before:' );
+			$files = sf_rt_files();
+			foreach ( array( 'uploads/2024/05/a.jpg', 'uploads/logo.png', 'uploads/other.txt', 'uploads/shop_files/file.zip' ) as $file ) {
+				Sf_Test::ok( in_array( $file, $files, true ), $file . ' is back' );
+			}
+			Sf_Test::ok( ! in_array( 'uploads/2024/06', $files, true ), 'the new folder went' );
+			foreach ( array_keys( get_plugins() ) as $file ) {
+				Sf_Test::ok( in_array( 'plugins/' . explode( '/', $file )[0], $files, true ), $file . ' is back' );
+			}
+		}
+	);
+
+	Sf_Test::run(
+		'Full wipe that fails at its files: files and tables are put back',
+		static function () {
+			global $sf_clone;
+			sf_rt_clone();
+			$sums = sf_rt_sums( $sf_clone );
+			define( 'SITEFERRY_TEST_FAIL_AFTER_WIPE', true );
+			$job = sf_rt_run( Reset::WIPE, array(), array() );
+			Sf_Test::ok( false !== strpos( (string) $job->error(), 'Simulated failure' ), (string) $job->error() );
+			Sf_Test::ok( empty( $job->result()['rollback_errors'] ), implode( ' ', (array) ( $job->result()['rollback_errors'] ?? array() ) ) );
+			Sf_Test::same( $sums, sf_rt_sums( $sf_clone ), 'every table as before:' );
+			Sf_Test::same( 'gone', get_option( 'some_plugin_setting' ) );
+			$files = sf_rt_files();
+			foreach ( array_merge( array( 'uploads/logo.png' ), array_map( static function ( $f ) { return 'plugins/' . explode( '/', $f )[0]; }, array_keys( get_plugins() ) ) ) as $file ) {
+				Sf_Test::ok( in_array( $file, $files, true ), $file . ' is back' );
+			}
+			Sf_Test::ok( ! file_exists( ABSPATH . '.maintenance' ), 'not in maintenance mode' );
+		}
+	);
+
+	Sf_Test::run(
 		'Clean up: only what was chosen goes; undo brings it back',
 		static function () {
 			global $wpdb, $sf_clone;
@@ -349,7 +401,7 @@ try {
 			$list = array(
 				array( Reset::FRESH, array(), array(), $name . 'x' ),
 				array( Reset::FRESH, array(), array(), '' ),
-				array( 'wipe', array(), array(), $name ),
+				array( 'all', array(), array(), $name ),
 				array( Reset::CLEAN, array( 'posts' ), array(), $name ),
 				array( Reset::CLEAN, array(), array( $sf_clone . 'posts' ), $name ),
 				array( Reset::CLEAN, array(), array( $sf_clone . 'two_extra' ), $name ),

@@ -133,6 +133,8 @@ add_filter( 'siteferry_checklist_items', function ( $items ) {
 - `siteferry_move_export_options( array $options )`: the export options of a site-to-site move.
 - `siteferry_update_backup_seconds( float $seconds, array $item )`: time limit of the quick backup
   before an update or risky change.
+- `siteferry_read_ahead( int $requests )`: how many requests to the site itself read files ahead of a
+  backup on a slow disk (default 2; 0 for none).
 - `siteferry_relay_url( string $url )`: the one-click sign-in service (default
   `https://auth.xsofty.com/siteferry`).
 - `siteferry_move_to_self( bool $allow )`, `siteferry_gdrive_endpoints( array )`,

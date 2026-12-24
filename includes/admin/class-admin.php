@@ -537,7 +537,12 @@ final class Admin {
 								<label class="sf-choice">
 									<input type="radio" name="mode" value="fresh" checked>
 									<span class="sf-choice-name"><?php esc_html_e( 'Start fresh', 'siteferry' ); ?></span>
-									<span class="sf-choice-note"><?php esc_html_e( 'Content, settings and plugin data go. Like a new WordPress.', 'siteferry' ); ?></span>
+									<span class="sf-choice-note"><?php esc_html_e( 'Content, settings and plugin data go. Files stay.', 'siteferry' ); ?></span>
+								</label>
+								<label class="sf-choice">
+									<input type="radio" name="mode" value="wipe">
+									<span class="sf-choice-name"><?php esc_html_e( 'Full wipe', 'siteferry' ); ?></span>
+									<span class="sf-choice-note"><?php esc_html_e( 'Plugins, themes and uploads go too. Backups always stay.', 'siteferry' ); ?></span>
 								</label>
 								<label class="sf-choice">
 									<input type="radio" name="mode" value="clean">

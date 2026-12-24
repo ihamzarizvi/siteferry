@@ -35,6 +35,9 @@ defined( 'ABSPATH' ) || exit;
  * 3. one RENAME TABLE (atomic) gives the live tables the job's old prefix and the new ones the
  *    live names. Plugins' tables only go aside.
  *
+ * "Full wipe" does 2 and 3 like "Start fresh", and then 1 in the next request: by then no plugin is
+ * active, so none is running while its files leave.
+ *
  * It records what it did the way a restore's swap does (state "swap", the journal, the prefixes),
  * so Rollback undoes a failure and Undo_Copy undoes a finished reset. Nothing is deleted here.
  */
@@ -77,9 +80,14 @@ final class Reset_Step implements Step {
 		$live  = (string) $site['prefix'];
 		$temp  = (string) $job->option( 'temp_prefix' );
 		$old   = (string) $job->option( 'old_prefix' );
-		$fresh = Reset::FRESH === $job->option( 'mode' );
+		$fresh = Reset::CLEAN !== $job->option( 'mode' );
+		$wipe  = Reset::WIPE === $job->option( 'mode' );
 		if ( '' === $live || $live !== $wpdb->prefix ) {
 			throw new Job_Exception( __( 'This site\'s table prefix changed since the reset started. Nothing has changed.', 'siteferry' ), Job_Exception::STEP );
+		}
+
+		if ( ! empty( $state['swapped'] ) ) {
+			return $this->wipe( $job, $site, $state );
 		}
 
 		Maintenance::enable();
@@ -145,9 +153,54 @@ final class Reset_Step implements Step {
 			Io::quiet( 'opcache_reset' );
 		}
 		Maintenance::disable();
+		if ( $wipe ) {
+			$state['swapped'] = true;
+			$job->set_state( 'swap', $state );
+			$job->set_progress( __( 'Moving files away...', 'siteferry' ) );
+			return false;
+		}
 		$state['done'] = true;
 		$job->set_state( 'swap', $state );
 		$this->finish( $job, $site, $fresh, count( $state['aside'] ), $moved );
+		return true;
+	}
+
+	/**
+	 * The second part of "Full wipe": plugins, themes and uploads leave. A failure puts them and
+	 * the tables back (see cleanup).
+	 *
+	 * @param Job   $job   The job.
+	 * @param array $site  This site's facts.
+	 * @param array $state The swap state.
+	 */
+	private function wipe( Job $job, array $site, array $state ): bool {
+		Maintenance::enable();
+		$goes  = Reset::wiped(
+			$site,
+			array(
+				'template'   => (string) get_option( 'template' ),
+				'stylesheet' => (string) get_option( 'stylesheet' ),
+			)
+		);
+		$paths = array();
+		foreach ( $goes as $kind => $names ) {
+			foreach ( $names as $name ) {
+				$paths[] = $site[ $kind . '_dir' ] . '/' . $name;
+			}
+		}
+		$moved = $this->set_aside( $job, $site, $paths );
+		$job->log( 'info', sprintf( '%d files and folders moved aside.', $moved ) );
+		if ( defined( 'SITEFERRY_TEST_FAIL_AFTER_WIPE' ) && SITEFERRY_TEST_FAIL_AFTER_WIPE ) {
+			throw new Job_Exception( __( 'Simulated failure after the swap (test).', 'siteferry' ), Job_Exception::STEP );
+		}
+		wp_cache_flush();
+		if ( function_exists( 'opcache_reset' ) ) {
+			Io::quiet( 'opcache_reset' );
+		}
+		Maintenance::disable();
+		$state['done'] = true;
+		$job->set_state( 'swap', $state );
+		$this->finish( $job, $site, true, count( $state['aside'] ), $moved );
 		return true;
 	}
 
@@ -196,7 +249,7 @@ final class Reset_Step implements Step {
 		Undo_Copy::keep(
 			$job,
 			array(
-				'kind'   => $fresh ? Reset::FRESH : Reset::CLEAN,
+				'kind'   => (string) $job->option( 'mode' ),
 				'safety' => isset( $result['safety']['name'] ) ? (string) $result['safety']['name'] : '',
 				'backup' => '',
 				'time'   => time(),

@@ -37,7 +37,7 @@ final class Backup_Step implements Step {
 			$job,
 			$budget,
 			array(
-				'title' => Reset::FRESH === $job->option( 'mode' ) ? __( 'Before resetting the site', 'siteferry' ) : __( 'Before cleaning up the site', 'siteferry' ),
+				'title' => Reset::CLEAN !== $job->option( 'mode' ) ? __( 'Before resetting the site', 'siteferry' ) : __( 'Before cleaning up the site', 'siteferry' ),
 				'tags'  => array( self::TAG ),
 			),
 			/* translators: %s: the reason, ending with a full stop */

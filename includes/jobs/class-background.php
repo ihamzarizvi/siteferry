@@ -108,13 +108,60 @@ final class Background {
 		} catch ( Secret_Exception $e ) {
 			return; // The watchdog carries on.
 		}
+		self::post( 'siteferry/v1/jobs/' . $id . '/run', $token, $seconds > 0 ? array( 'seconds' => $seconds ) : array() );
+	}
+
+	/**
+	 * Asks this site to read a packing job's next files ahead, in parallel (see Pack_Step::read_ahead).
+	 * Only a job whose requests come from the site itself has its token here; others go without.
+	 *
+	 * @param Job $job     The job.
+	 * @param int $offset  Where the packing is in files.list.
+	 * @param int $helpers How many requests.
+	 * @param int $seconds How long each may read.
+	 */
+	public static function read_ahead( Job $job, int $offset, int $helpers, int $seconds ): void {
+		$record = self::record();
+		if ( null === $record || $record['job'] !== $job->id() ) {
+			$record = Schedule::state()['current'];
+		}
+		if ( ! is_array( $record ) || $record['job'] !== $job->id() ) {
+			return;
+		}
+		try {
+			$token = Secrets::site()->decrypt( (string) $record['token'] );
+		} catch ( Secret_Exception $e ) {
+			return;
+		}
+		for ( $part = 0; $part < $helpers; $part++ ) {
+			self::post(
+				'siteferry/v1/jobs/' . $job->id() . '/read-ahead',
+				$token,
+				array(
+					'offset'  => $offset,
+					'part'    => $part,
+					'parts'   => $helpers,
+					'seconds' => $seconds,
+				)
+			);
+		}
+	}
+
+	/**
+	 * Sends a request from this site to itself, without waiting for the answer.
+	 *
+	 * @param string $route REST route.
+	 * @param string $token The job token.
+	 * @param array  $body  Fields.
+	 */
+	private static function post( string $route, string $token, array $body ): void {
 		wp_remote_post(
-			rest_url( 'siteferry/v1/jobs/' . $id . '/run' ),
+			rest_url( $route ),
 			array(
 				'blocking'  => false,
 				'timeout'   => 1,
 				'headers'   => array( 'X-SiteFerry-Job' => $token ),
-				'body'      => $seconds > 0 ? array( 'seconds' => $seconds ) : array(),
+				'body'      => $body,
 				'cookies'   => array(),
 				// As WordPress does for its own cron requests to the site.
 				'sslverify' => apply_filters( 'https_local_ssl_verify', false ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound

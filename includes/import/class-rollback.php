@@ -155,6 +155,10 @@ final class Rollback {
 						Swap_Step::rename( $to, self::away( $job, $from ), $patience );
 					}
 				} elseif ( self::exists( $to ) ) {
+					if ( self::exists( $from ) && 'reset' === $job->type() ) {
+						// WordPress made it again meanwhile, such as this month's uploads folder.
+						Swap_Step::rename( $from, $job->path( 'rollback' ) . '/again-' . md5( $from ), $patience );
+					}
 					if ( self::exists( $from ) ) {
 						/* translators: 1: a folder path, 2: a folder path */
 						throw new Job_Exception( sprintf( __( 'Cannot put %1$s back: something else is in its place. This site\'s own copy is in %2$s.', 'siteferry' ), $from, $to ), Job_Exception::STEP );

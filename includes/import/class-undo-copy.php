@@ -198,9 +198,24 @@ final class Undo_Copy {
 			if ( array() !== $moves && ! is_dir( $rollback ) ) {
 				wp_mkdir_p( $rollback );
 			}
+			// So does what took the place of an item set aside, such as this month's uploads folder
+			// that WordPress made again (what changed since is lost, as the page says).
+			$leave = array();
+			$put   = array();
+			foreach ( $moves as $move ) {
+				if ( 'install' === $move[0] ) {
+					$leave[]         = $move;
+					$put[ $move[2] ] = true;
+				}
+			}
+			foreach ( $moves as $move ) {
+				if ( 'backup' === $move[0] && ! isset( $put[ $move[1] ] ) && self::exists( $move[2] ) ) {
+					$leave[] = array( 'install', '', $move[1] );
+				}
+			}
 			$gone = array();
-			foreach ( array_reverse( $moves ) as $move ) {
-				if ( 'install' !== $move[0] || ! self::exists( $move[2] ) ) {
+			foreach ( array_reverse( $leave ) as $move ) {
+				if ( ! self::exists( $move[2] ) ) {
 					continue;
 				}
 				$away = $rollback . '/removed-' . substr( md5( $move[2] ), 0, 8 ) . '-' . basename( $move[2] );

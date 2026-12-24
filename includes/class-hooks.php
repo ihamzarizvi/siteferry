@@ -37,6 +37,7 @@ final class Hooks {
 		'siteferry_move_to_self'      => 'filter( bool $allow ): allow moving a site to itself (tests).',
 		'siteferry_move_export_options' => 'filter( array $options ): the export options of a site-to-site move.',
 		'siteferry_update_backup_seconds' => 'filter( float $seconds, array $item ): time limit of the quick backup before an update or risky change.',
+		'siteferry_read_ahead'        => 'filter( int $requests ): how many requests read files ahead of a backup on a slow disk (default 2, 0 for none).',
 		'siteferry_relay_url'         => 'filter( string $url ): the one-click sign-in service (default https://auth.xsofty.com/siteferry).',
 		'siteferry_gdrive_endpoints'  => 'filter( array $endpoints ): Google endpoints (tests).',
 		'siteferry_dropbox_endpoints' => 'filter( array $endpoints ): Dropbox endpoints (tests).',

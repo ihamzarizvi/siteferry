@@ -31,6 +31,25 @@ final class Pack_Step implements Step {
 	/** Extra space required beyond the estimated archive size. */
 	const SPACE_MARGIN = 52428800;
 
+	/** Opening and reading a small file takes this long (seconds) on a slow disk, or with a virus scanner looking at each. */
+	const SLOW_FILE = 0.004;
+
+	/** Small files measured before that is decided. */
+	const SLOW_SAMPLE = 100;
+
+	/** Files up to this size are measured, and read ahead. */
+	const SMALL_FILE = 1048576;
+
+	/** Requests that read ahead at the same time, on such a disk. */
+	const HELPERS = 2;
+
+	/**
+	 * Small files packed in this slice, and the seconds they took.
+	 *
+	 * @var array{0:int,1:float}
+	 */
+	private $small = array( 0, 0.0 );
+
 	/**
 	 * {@inheritDoc}
 	 *
@@ -53,6 +72,13 @@ final class Pack_Step implements Step {
 				'skipped'     => 0,
 				'unhashed'    => 0,
 			);
+		}
+
+		if ( ! empty( $state['slow'] ) && 'files' === $state['phase'] ) {
+			$helpers = (int) \SiteFerry\Hooks::filter( 'siteferry_read_ahead', self::HELPERS );
+			if ( $helpers > 0 ) {
+				\SiteFerry\Jobs\Background::read_ahead( $job, (int) $state['list_offset'], min( 8, $helpers ), (int) ceil( $budget->seconds_left( 1.0, 0.0 ) ) );
+			}
 		}
 
 		$part   = self::part_path( $job );
@@ -90,6 +116,9 @@ final class Pack_Step implements Step {
 		}
 		if ( $done && $target !== $part ) {
 			\SiteFerry\Archive\Crypto::seal( $part, (string) \SiteFerry\Security\Archive_Keys::key( $job ) );
+		}
+		if ( $this->small[0] >= self::SLOW_SAMPLE && $this->small[1] / $this->small[0] > self::SLOW_FILE ) {
+			$state['slow'] = true; // From the next slice on, other requests read ahead.
 		}
 		$job->set_state( 'pack', $state );
 
@@ -249,12 +278,60 @@ final class Pack_Step implements Step {
 		}
 
 		$source = $job->option( 'site' )['wp_content_dir'] . '/' . $item['path'];
+		$began  = microtime( true );
 		$result = $writer->add_file( $source, $name, $budget );
 		if ( null === $result ) {
 			return false;
 		}
+		if ( $item['size'] <= self::SMALL_FILE ) {
+			++$this->small[0];
+			$this->small[1] += microtime( true ) - $began;
+		}
 		$this->record( $job, $state, $sums, $result );
 		return true;
+	}
+
+	/**
+	 * Reads files that are about to be packed, in a request of its own next to the packing one.
+	 *
+	 * On a slow disk, or where a virus scanner looks at each file as it is opened, most of a backup
+	 * is waiting for one small file after the other. Read once, they come from memory. Nothing is
+	 * written or kept, and the backup does not depend on it.
+	 *
+	 * @param Job          $job    The job.
+	 * @param int          $offset Where the packing is in files.list.
+	 * @param int          $part   Which of the parallel readers this is (0 is the first).
+	 * @param int          $parts  How many there are: each takes every so-manieth file.
+	 * @param Slice_Budget $budget Work limit.
+	 * @return int Files read.
+	 */
+	public static function read_ahead( Job $job, int $offset, int $part, int $parts, Slice_Budget $budget ): int {
+		$list = $job->finished() || 'export' !== $job->type() ? false : Io::open( $job->path( 'files.list' ), 'rb' );
+		if ( false === $list ) {
+			return 0;
+		}
+		$budget->stop_on( $job->path( \SiteFerry\Jobs\Runner::STOP ) );
+		$root = $job->option( 'site' )['wp_content_dir'] . '/';
+		$read = 0;
+		$at   = 0;
+		if ( $offset > 0 ) {
+			fseek( $list, $offset - 1 );
+			fgets( $list ); // The line break before the offset: a wrong offset still starts at a whole line.
+		}
+		while ( ! $budget->exhausted() && false !== ( $line = fgets( $list ) ) ) { // phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition, WordPress.CodeAnalysis.AssignmentInCondition
+			$item = Scanner::parse_line( rtrim( $line, "\n" ) );
+			if ( null === $item || 'f' !== $item['type'] || $item['size'] > self::SMALL_FILE || ( $at++ % $parts ) !== $part ) {
+				continue;
+			}
+			$file = Io::open( $root . $item['path'], 'rb' );
+			if ( false !== $file ) {
+				stream_get_contents( $file );
+				fclose( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+				++$read;
+			}
+		}
+		fclose( $list ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		return $read;
 	}
 
 	/**

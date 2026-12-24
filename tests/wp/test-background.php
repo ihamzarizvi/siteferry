@@ -146,6 +146,34 @@ Sf_Test::run(
 );
 
 Sf_Test::run(
+	'on a slow disk, other requests read the next files ahead; together they read each small file once',
+	static function () use ( &$sf_dirs ) {
+		$GLOBALS['sf_kicks'] = array();
+		list( $job, $token ) = SiteFerry\Export\Export::start( array( 'exclude_media' => true, 'exclude_plugins' => true ) );
+		$sf_dirs[]           = $job->dir();
+		Background::adopt( $job, $token );
+		for ( $i = 0; $i < 200 && 'files' !== ( $job->state( 'pack' )['phase'] ?? '' ); $i++ ) {
+			Runner::run_slice( $job, new Slice_Budget( 0.2 ) );
+		}
+		$pack  = $job->state( 'pack' );
+		$small = count( preg_grep( '/^f\t\d{1,5}\t/', file( $job->path( 'files.list' ) ) ) );
+		$read  = array();
+		foreach ( array( 0, 1 ) as $part ) {
+			$read[] = SiteFerry\Export\Pack_Step::read_ahead( $job, 0, $part, 2, new Slice_Budget( 20 ) );
+		}
+		Sf_Test::ok( array_sum( $read ) >= $small && $small > 10 && abs( $read[0] - $read[1] ) <= 1, "read $read[0] and $read[1] of $small" );
+		Sf_Test::ok( SiteFerry\Export\Pack_Step::read_ahead( $job, (int) $pack['list_offset'] + 50, 0, 1, new Slice_Budget( 20 ) ) < array_sum( $read ), 'only from the offset on' );
+		Sf_Test::same( array(), $GLOBALS['sf_kicks'], 'none on a fast disk:' );
+		$job->set_state( 'pack', array( 'slow' => true ) + $pack );
+		Runner::run_slice( $job, new Slice_Budget( 0.01 ) );
+		Sf_Test::same( array_fill( 0, 2, array( rest_url( 'siteferry/v1/jobs/' . $job->id() . '/read-ahead' ), $token ) ), $GLOBALS['sf_kicks'] );
+		Runner::cancel( $job );
+		Background::forget( $job->id() );
+		Sf_Test::same( 0, SiteFerry\Export\Pack_Step::read_ahead( $job, 0, 0, 1, new Slice_Budget( 5 ) ), 'none after the end:' );
+	}
+);
+
+Sf_Test::run(
 	'a download that does not fit on the disk is refused before it starts',
 	static function () {
 		$huge = new class() implements Transport {

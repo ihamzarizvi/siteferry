@@ -30,6 +30,7 @@ defined( 'ABSPATH' ) || exit;
 final class Reset {
 
 	const FRESH = 'fresh';
+	const WIPE  = 'wipe';
 	const CLEAN = 'clean';
 
 	const STEPS = array( Backup_Step::STEP, Reset_Step::STEP );
@@ -78,6 +79,7 @@ final class Reset {
 			'plugins'   => array_values( self::unused_plugins( $site ) ),
 			'themes'    => array_values( self::unused_themes( $site ) ),
 			'files'     => self::may_delete_files(),
+			'wipe'      => self::wiped( $site, self::fresh_theme( $site ) ),
 			'temporary' => $count( 'SELECT COUNT(*) FROM ' . Sql::identifier( $prefix . 'options' ) . ' WHERE ' . self::temporary_where( $wpdb ) ),
 			'tables'    => $tables,
 		);
@@ -105,7 +107,7 @@ final class Reset {
 	/**
 	 * Starts a reset.
 	 *
-	 * @param string   $mode    FRESH or CLEAN.
+	 * @param string   $mode    FRESH, WIPE or CLEAN.
 	 * @param string[] $parts   For CLEAN: some of PARTS.
 	 * @param string[] $tables  For CLEAN: plugin tables to remove, full names.
 	 * @param string   $confirm The site's name, as typed.
@@ -122,10 +124,13 @@ final class Reset {
 		if ( ! self::matches( $confirm, self::site_name() ) ) {
 			throw new Job_Exception( __( 'The name you typed is not this site\'s name. Nothing has changed.', 'siteferry' ), Job_Exception::STEP );
 		}
-		if ( ! in_array( $mode, array( self::FRESH, self::CLEAN ), true ) ) {
-			throw new Job_Exception( __( 'Choose "Start fresh" or "Clean up parts".', 'siteferry' ), Job_Exception::STEP );
+		if ( ! in_array( $mode, array( self::FRESH, self::WIPE, self::CLEAN ), true ) ) {
+			throw new Job_Exception( __( 'Choose "Start fresh", "Full wipe" or "Clean up parts".', 'siteferry' ), Job_Exception::STEP );
 		}
-		if ( self::FRESH === $mode ) {
+		if ( self::WIPE === $mode && ! self::may_delete_files() ) {
+			throw new Job_Exception( __( 'This site does not allow deleting plugins and themes.', 'siteferry' ), Job_Exception::STEP );
+		}
+		if ( self::CLEAN !== $mode ) {
 			$parts  = array();
 			$tables = array();
 		} else {
@@ -284,6 +289,44 @@ final class Reset {
 	 */
 	public static function may_delete_files(): bool {
 		return ! function_exists( 'wp_is_file_mod_allowed' ) || wp_is_file_mod_allowed( 'siteferry_reset' );
+	}
+
+	/**
+	 * What "Full wipe" moves away, as names in the plugins, themes and uploads folders. SiteFerry,
+	 * the theme the site then uses, SiteFerry's folders with the backups, the small guard files
+	 * WordPress and hosts put there, and links to elsewhere stay.
+	 *
+	 * @param array $site  Site_Info::collect().
+	 * @param array $theme The theme that stays: template and stylesheet.
+	 * @return array{plugins:string[],themes:string[],uploads:string[]}
+	 */
+	public static function wiped( array $site, array $theme ): array {
+		$guards = array( 'index.php', 'index.html', '.htaccess', 'web.config' );
+		$list   = static function ( string $dir, array $keep ) use ( $guards ): array {
+			$out = array();
+			foreach ( is_dir( $dir ) ? (array) scandir( $dir ) : array() as $name ) {
+				$name = (string) $name;
+				$path = $dir . '/' . $name;
+				if ( ! in_array( $name, array_merge( array( '.', '..' ), $guards, $keep ), true ) && ! is_link( $path ) && ! Io::is_link_or_junction( $path ) ) {
+					$out[] = $name;
+				}
+			}
+			return $out;
+		};
+		$own    = str_replace( '\\', '/', Storage::root() ) . '/';
+		$up     = $site['uploads_dir'];
+		return array(
+			'plugins' => $list( $site['plugins_dir'], array( Plugin::folder(), 'siteferry' ) ),
+			'themes'  => $list( $site['themes_dir'], array( $theme['template'], $theme['stylesheet'] ) ),
+			'uploads' => array_values(
+				array_filter(
+					$list( $up, array() ),
+					static function ( string $name ) use ( $up, $own ): bool {
+						return 0 !== stripos( $name, 'siteferry-' ) && 0 !== stripos( $own, str_replace( '\\', '/', $up . '/' . $name ) . '/' );
+					}
+				)
+			),
+		);
 	}
 
 	/**

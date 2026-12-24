@@ -8136,19 +8136,28 @@
 		] );
 	}
 
-	function renderReset( info ) {
+	/** What goes and what stays with "Start fresh", or with "Full wipe". */
+	function renderResetLists( info, wipe ) {
 		const c = info.counts;
-		const nothing = __( 'none', 'siteferry' );
-		const number = ( n ) => ( n ? n.toLocaleString() : nothing );
 		const gone = [
 			c.posts && sprintf( /* translators: %s: a number */ _n( '%s post', '%s posts', c.posts, 'siteferry' ), c.posts.toLocaleString() ),
 			c.pages && sprintf( /* translators: %s: a number */ _n( '%s page', '%s pages', c.pages, 'siteferry' ), c.pages.toLocaleString() ),
 			c.comments && sprintf( /* translators: %s: a number */ _n( '%s comment', '%s comments', c.comments, 'siteferry' ), c.comments.toLocaleString() ),
-			c.media && sprintf( /* translators: %s: a number */ _n( '%s item in the media library (its files stay in the uploads folder)', '%s items in the media library (their files stay in the uploads folder)', c.media, 'siteferry' ), c.media.toLocaleString() ),
+			c.media && ! wipe && sprintf( /* translators: %s: a number */ _n( '%s item in the media library (its files stay in the uploads folder)', '%s items in the media library (their files stay in the uploads folder)', c.media, 'siteferry' ), c.media.toLocaleString() ),
 			__( 'Menus, widgets, categories and all settings', 'siteferry' ),
 		].filter( Boolean );
 		if ( info.tables.length ) {
 			gone.push( sprintf( /* translators: %s: a number */ _n( '%s table of plugins, with its data', '%s tables of plugins, with their data', info.tables.length, 'siteferry' ), info.tables.length.toLocaleString() ) );
+		}
+		if ( wipe ) {
+			const n = info.wipe;
+			if ( n.plugins.length ) {
+				gone.push( sprintf( /* translators: 1: a number, 2: names of plugin folders */ _n( '%1$s plugin: %2$s', '%1$s plugins: %2$s', n.plugins.length, 'siteferry' ), n.plugins.length.toLocaleString(), n.plugins.join( ', ' ) ) );
+			}
+			if ( n.themes.length ) {
+				gone.push( sprintf( /* translators: 1: a number, 2: names of theme folders */ _n( '%1$s theme: %2$s', '%1$s themes: %2$s', n.themes.length, 'siteferry' ), n.themes.length.toLocaleString(), n.themes.join( ', ' ) ) );
+			}
+			gone.push( __( 'The media library and everything else in the uploads folder', 'siteferry' ) );
 		}
 		if ( c.users ) {
 			gone.push( sprintf( /* translators: %s: a number */ _n( '%s other user', '%s other users', c.users, 'siteferry' ), c.users.toLocaleString() ) );
@@ -8156,15 +8165,24 @@
 		const kept = [
 			sprintf( /* translators: %s: the user's login name */ __( 'Your account (%s), as administrator', 'siteferry' ), info.user ),
 			__( 'The site\'s name, address, language and time zone', 'siteferry' ),
-			c.active
+			wipe
+				? ''
+				: c.active
 				? sprintf( /* translators: %s: a number */ _n( 'All plugins and themes; %s plugin is switched off', 'All plugins and themes; %s plugins are switched off', c.active, 'siteferry' ), c.active.toLocaleString() )
 				: __( 'All plugins and themes', 'siteferry' ),
-			sprintf( /* translators: %s: name of a theme */ __( 'The theme will be %s', 'siteferry' ), info.theme.name ),
+			wipe ? sprintf( /* translators: %s: name of a theme */ __( 'The theme %s, which the site will use', 'siteferry' ), info.theme.name ) : sprintf( /* translators: %s: name of a theme */ __( 'The theme will be %s', 'siteferry' ), info.theme.name ),
+			wipe ? __( 'Must-use plugins and other files your host put in wp-content', 'siteferry' ) : '',
 			__( 'SiteFerry, its settings and all backups', 'siteferry' ),
-		];
+		].filter( Boolean );
 		$( 'siteferry-reset-gone' ).replaceChildren( ...gone.map( ( text ) => el( 'li', { text } ) ) );
 		$( 'siteferry-reset-kept' ).replaceChildren( ...kept.map( ( text ) => el( 'li', { text } ) ) );
+	}
 
+	function renderReset( info ) {
+		const c = info.counts;
+		const nothing = __( 'none', 'siteferry' );
+		const number = ( n ) => ( n ? n.toLocaleString() : nothing );
+		$( 'siteferry-reset-form' ).querySelector( 'input[value="wipe"]' ).disabled = ! info.files; // Not where plugins may not be deleted.
 		const list = ( names ) => names.join( ', ' );
 		const locked = __( 'This site does not allow deleting plugins and themes.', 'siteferry' );
 		$( 'siteferry-reset-parts' ).replaceChildren(
@@ -8196,8 +8214,8 @@
 	function resetPicks() {
 		const form = $( 'siteferry-reset-form' );
 		const ticked = ( name ) => [ ...form.querySelectorAll( 'input[name="' + name + '"]:checked' ) ].map( ( box ) => box.value );
-		const fresh = form.querySelector( 'input[name="mode"]:checked' ).value === 'fresh';
-		return { mode: fresh ? 'fresh' : 'clean', parts: fresh ? [] : ticked( 'part' ), tables: fresh ? [] : ticked( 'table' ) };
+		const mode = form.querySelector( 'input[name="mode"]:checked' ).value;
+		return { mode, parts: mode === 'clean' ? ticked( 'part' ) : [], tables: mode === 'clean' ? ticked( 'table' ) : [] };
 	}
 
 	/** The button works once something is chosen and the name is typed. */
@@ -8206,13 +8224,16 @@
 			return;
 		}
 		const picks = resetPicks();
-		const fresh = picks.mode === 'fresh';
+		const fresh = picks.mode !== 'clean';
+		if ( fresh ) {
+			renderResetLists( resetInfo, picks.mode === 'wipe' );
+		}
 		const plain = ( text ) => text.replace( /\s+/g, ' ' ).trim().toLowerCase();
 		const chosen = fresh || picks.parts.length + picks.tables.length > 0;
 		const named = plain( $( 'siteferry-reset-confirm' ).value ) === plain( resetInfo.name );
 		$( 'siteferry-reset-fresh' ).hidden = ! fresh;
 		$( 'siteferry-reset-clean' ).hidden = fresh;
-		$( 'siteferry-reset-start' ).textContent = fresh ? __( 'Back up, then reset the site', 'siteferry' ) : __( 'Back up, then clear these', 'siteferry' );
+		$( 'siteferry-reset-start' ).textContent = fresh ? ( picks.mode === 'wipe' ? __( 'Back up, then wipe the site', 'siteferry' ) : __( 'Back up, then reset the site', 'siteferry' ) ) : __( 'Back up, then clear these', 'siteferry' );
 		$( 'siteferry-reset-start' ).disabled = resetBusy || ! chosen || ! named;
 		$( 'siteferry-reset-why' ).textContent = ! chosen ? __( 'Tick what to clear.', 'siteferry' ) : named ? '' : __( 'Type the site\'s name first.', 'siteferry' );
 		const count = $( 'siteferry-reset-tables-count' );
@@ -8252,7 +8273,7 @@
 			const job = await driveJob( id, token, progressHandler( view ), view );
 			store.remove( JOB_KEY );
 			if ( job.status === 'done' ) {
-				const fresh = job.result.reset.mode === 'fresh';
+				const fresh = job.result.reset.mode !== 'clean';
 				view.finish( true, fresh ? __( 'The site starts fresh', 'siteferry' ) : __( 'Cleaned up', 'siteferry' ), [
 					el( 'p', { text: __( 'Not what you wanted? "Undo" is at the top of the Backups tab for 7 days.', 'siteferry' ) } ),
 					el( 'p', { class: 'sf-actions' }, [
@@ -8452,6 +8473,8 @@
 		const kinds = {
 			/* translators: %s: when, such as today, 7:21 PM */
 			fresh: [ __( 'Site reset %s.', 'siteferry' ), __( 'Undo this reset', 'siteferry' ) ],
+			/* translators: %s: when, such as today, 7:21 PM */
+			wipe: [ __( 'Site wiped %s.', 'siteferry' ), __( 'Undo this wipe', 'siteferry' ) ],
 			/* translators: %s: when, such as today, 7:21 PM */
 			clean: [ __( 'Site cleaned up %s.', 'siteferry' ), __( 'Undo this clean-up', 'siteferry' ) ],
 		};

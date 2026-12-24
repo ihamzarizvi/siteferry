@@ -3,6 +3,9 @@ SiteFerry changelog
 
 = 0.52.0 =
 * "Back up now", a copy to a storage and sending the site to another server go on when the page is closed, as downloads already did: each piece ends with a request from the site to itself for the next one, and WP-Cron looks after it. Back on the page, also in another browser, the backup is shown again, or how it ended. "Resume" is no longer needed for them.
+* Faster backups on slow disks. Where opening small files is slow (over 4 ms each: a slow disk, or a virus scanner that looks at every file, as on Windows), two more requests to the site itself read the next files ahead of the packing one, so they come from memory. Measured with 6,600 plugin files not read before: one reader 26 ms a file, four at once read 3.5 times as many. Filter: siteferry_read_ahead.
+* Reset site has a third choice, "Full wipe": like "Start fresh", and all plugins, themes and uploads go too, except SiteFerry, the theme the site then uses, and the backups. The tables are swapped first and the files leave in the next request, when no plugin is running. Undo brings all of it back.
+* Undoing a reset or a restore also works when WordPress has made a folder again that had been set aside, such as this month's uploads folder.
 
 = 0.51.0 =
 * New admin screen. Six parts instead of a home tab with drawers: Backups, Automatic (the schedule, now a page with a switch, cards and a save bar that says when something is not saved), Restore or move (a file, Google Drive, a link, or straight from another server), Storage, Tools (health check, staging, user access) and History. Links to the old names (#import, #move, #staging, #log, ...) still work, and the browser's Back goes to the part before.
