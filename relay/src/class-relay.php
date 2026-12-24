@@ -1,6 +1,6 @@
 <?php
 /**
- * SiteFerry sign-in relay: one-click Google Drive and Dropbox sign-in for SiteFerry sites.
+ * SiteFerry sign-in relay: one-click Google Drive, Dropbox and OneDrive sign-in for SiteFerry sites.
  *
  * @package SiteFerry_Relay
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -9,9 +9,9 @@
 namespace SiteFerry_Relay;
 
 /**
- * Every SiteFerry site signs in with the same Google and Dropbox apps, and the providers only
+ * Every SiteFerry site signs in with the same Google, Dropbox and Microsoft apps, and the providers only
  * send the browser back to the one redirect address registered for each app: this relay's. The
- * relay passes the browser through, holds the Google client secret so that the plugin does not
+ * relay passes the browser through, holds the Google and Microsoft client secrets so that the plugin does not
  * have to, and does nothing else.
  *
  * Google Drive:
@@ -33,10 +33,13 @@ namespace SiteFerry_Relay;
  * - GET  /dropbox/app       The app key and this redirect address (both public), which the site
  *                           needs to exchange the code with Dropbox itself and to renew its access.
  *
+ * OneDrive (Microsoft wants the app's secret from a server, as Google does):
+ * - GET  /microsoft/start, GET /microsoft/callback, POST /microsoft/token  As for Google.
+ *
  * - GET  /                  Health check.
  *
  * Nothing is stored or logged: no tokens, no codes, no request bodies. Return addresses must be
- * a SiteFerry page (…/wp-admin/admin.php?page=siteferry&oauth=gdrive or =dropbox), so the relay
+ * a SiteFerry page (…/wp-admin/admin.php?page=siteferry&oauth=gdrive, =dropbox or =onedrive), so the relay
  * cannot be used to send people anywhere else.
  */
 final class Relay {
@@ -54,13 +57,27 @@ final class Relay {
 	const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
 	const DROPBOX_AUTH = 'https://www.dropbox.com/oauth2/authorize';
 
+	const MICROSOFT_AUTH  = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize';
+	const MICROSOFT_TOKEN = 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
+
+	/** The Microsoft permissions requested: the app's own folder, the account's name, renewals. */
+	const MICROSOFT_SCOPES = 'offline_access openid email profile Files.ReadWrite.AppFolder';
+
+	/** Provider => its name in messages. */
+	const NAMES = array(
+		'google'    => 'Google Drive',
+		'dropbox'   => 'Dropbox',
+		'microsoft' => 'OneDrive',
+	);
+
 	/** Dropbox returns at most 500 bytes of state. */
 	const DROPBOX_STATE_MAX = 500;
 
 	/** Provider => the SiteFerry storage id in the return address. */
 	const PROVIDERS = array(
-		'google'  => 'gdrive',
-		'dropbox' => 'dropbox',
+		'google'    => 'gdrive',
+		'dropbox'   => 'dropbox',
+		'microsoft' => 'onedrive',
 	);
 
 	/** Path => what it does. */
@@ -72,6 +89,9 @@ final class Relay {
 		'dropbox/start'    => 'start',
 		'dropbox/callback' => 'callback',
 		'dropbox/app'      => 'app',
+		'microsoft/start'    => 'start',
+		'microsoft/callback' => 'callback',
+		'microsoft/token'    => 'token',
 	);
 
 	/** Largest request body accepted. */
@@ -80,7 +100,8 @@ final class Relay {
 	/**
 	 * Settings: base_url, signing_key, google_client_id, google_client_secret, google_picker_key,
 	 * google_app_id (the Google Cloud project number), dropbox_app_key,
-	 * and for tests google_auth_url, google_token_url and dropbox_auth_url.
+	 * microsoft_client_id, microsoft_client_secret, and for tests google_auth_url, google_token_url,
+	 * dropbox_auth_url, microsoft_auth_url and microsoft_token_url.
 	 *
 	 * @var array
 	 */
@@ -112,6 +133,8 @@ final class Relay {
 			'google_auth_url'  => self::GOOGLE_AUTH,
 			'google_token_url' => self::GOOGLE_TOKEN,
 			'dropbox_auth_url' => self::DROPBOX_AUTH,
+			'microsoft_auth_url'  => self::MICROSOFT_AUTH,
+			'microsoft_token_url' => self::MICROSOFT_TOKEN,
 		);
 		$this->post   = $post;
 		$this->clock  = null === $clock ? 'time' : $clock;
@@ -146,11 +169,11 @@ final class Relay {
 		$provider = strtok( $key, '/' );
 		$action   = self::ROUTES[ $key ];
 		if ( ! $this->offers( $provider ) ) {
-			$message = sprintf( '%s sign-in is not set up on this relay.', 'google' === $provider ? 'Google Drive' : 'Dropbox' );
+			$message = sprintf( '%s sign-in is not set up on this relay.', self::NAMES[ $provider ] );
 			return in_array( $action, array( 'token', 'app', 'picker' ), true ) ? self::json( 503, array( 'error' => 'temporarily_unavailable', 'error_description' => $message ) ) : self::text( 503, $message );
 		}
 		if ( 'token' === $action ) {
-			return 'POST' === $method ? $this->token( $body ) : self::json( 405, array( 'error' => 'invalid_request', 'error_description' => 'Use POST.' ) );
+			return 'POST' === $method ? $this->token( $provider, $body ) : self::json( 405, array( 'error' => 'invalid_request', 'error_description' => 'Use POST.' ) );
 		}
 		if ( 'GET' !== $method ) {
 			return self::text( 405, 'Use GET.' );
@@ -227,6 +250,20 @@ final class Relay {
 			);
 			return self::redirect( $this->config['google_auth_url'] . '?' . http_build_query( $fields, '', '&', PHP_QUERY_RFC3986 ) );
 		}
+		if ( 'microsoft' === $provider ) {
+			$fields = array(
+				'client_id'             => $this->config['microsoft_client_id'],
+				'redirect_uri'          => $this->callback_url( 'microsoft' ),
+				'response_type'         => 'code',
+				'response_mode'         => 'query',
+				'scope'                 => self::MICROSOFT_SCOPES,
+				'prompt'                => 'select_account',
+				'state'                 => $signed,
+				'code_challenge'        => $challenge,
+				'code_challenge_method' => 'S256',
+			);
+			return self::redirect( $this->config['microsoft_auth_url'] . '?' . http_build_query( $fields, '', '&', PHP_QUERY_RFC3986 ) );
+		}
 		if ( strlen( $signed ) > self::DROPBOX_STATE_MAX ) {
 			return self::text( 400, 'The address of this site is too long for Dropbox\'s sign-in. Use your own Dropbox app instead (SiteFerry, Storage tab, Dropbox).' );
 		}
@@ -260,18 +297,19 @@ final class Relay {
 			return self::redirect( $data['r'] . '&' . http_build_query( array( 'error' => '' === $error ? 'access_denied' : $error, 'state' => $data['s'] ), '', '&', PHP_QUERY_RFC3986 ) );
 		}
 		$code = self::param( $query, 'code' );
-		if ( ! preg_match( '/^[\x21-\x7e]{1,2048}$/', $code ) ) {
-			return self::text( 400, sprintf( '%s sent no authorization code. Start again from the SiteFerry page of your site.', 'google' === $provider ? 'Google' : 'Dropbox' ) );
+		if ( ! preg_match( '/^[\x21-\x7e]{1,4096}$/', $code ) ) {
+			return self::text( 400, sprintf( '%s sent no authorization code. Start again from the SiteFerry page of your site.', self::NAMES[ $provider ] ) );
 		}
 		return self::redirect( $data['r'] . '&' . http_build_query( array( 'code' => $code, 'state' => $data['s'] ), '', '&', PHP_QUERY_RFC3986 ) );
 	}
 
 	/**
-	 * POST /google/token: adds the client credentials and forwards to Google.
+	 * POST /google/token and /microsoft/token: adds the client credentials and forwards the request.
 	 *
+	 * @param string $provider google or microsoft.
 	 * @param string $body Form body.
 	 */
-	private function token( string $body ): array {
+	private function token( string $provider, string $body ): array {
 		if ( strlen( $body ) > self::MAX_BODY ) {
 			return self::json( 413, array( 'error' => 'invalid_request', 'error_description' => 'Request too large.' ) );
 		}
@@ -279,24 +317,24 @@ final class Relay {
 		parse_str( $body, $form );
 		$grant = self::param( $form, 'grant_type' );
 		$base  = array(
-			'client_id'     => $this->config['google_client_id'],
-			'client_secret' => $this->config['google_client_secret'],
-		);
+			'client_id'     => $this->config[ $provider . '_client_id' ],
+			'client_secret' => $this->config[ $provider . '_client_secret' ],
+		) + ( 'microsoft' === $provider ? array( 'scope' => self::MICROSOFT_SCOPES ) : array() );
 		if ( 'authorization_code' === $grant ) {
 			$code     = self::param( $form, 'code' );
 			$verifier = self::param( $form, 'code_verifier' );
-			if ( ! preg_match( '/^[\x21-\x7e]{1,2048}$/', $code ) || ! preg_match( '/^[A-Za-z0-9._~-]{43,128}$/', $verifier ) ) {
+			if ( ! preg_match( '/^[\x21-\x7e]{1,4096}$/', $code ) || ! preg_match( '/^[A-Za-z0-9._~-]{43,128}$/', $verifier ) ) {
 				return self::json( 400, array( 'error' => 'invalid_request', 'error_description' => 'A code and a PKCE code verifier are required.' ) );
 			}
 			$fields = array(
 				'grant_type'    => 'authorization_code',
 				'code'          => $code,
 				'code_verifier' => $verifier,
-				'redirect_uri'  => $this->callback_url( 'google' ),
+				'redirect_uri'  => $this->callback_url( $provider ),
 			) + $base;
 		} elseif ( 'refresh_token' === $grant ) {
 			$refresh = self::param( $form, 'refresh_token' );
-			if ( ! preg_match( '/^[\x21-\x7e]{1,2048}$/', $refresh ) ) {
+			if ( ! preg_match( '/^[\x21-\x7e]{1,8192}$/', $refresh ) ) {
 				return self::json( 400, array( 'error' => 'invalid_request', 'error_description' => 'A refresh token is required.' ) );
 			}
 			$fields = array(
@@ -307,9 +345,9 @@ final class Relay {
 			return self::json( 400, array( 'error' => 'unsupported_grant_type' ) );
 		}
 
-		$answer = call_user_func( $this->post, (string) $this->config['google_token_url'], $fields );
+		$answer = call_user_func( $this->post, (string) $this->config[ $provider . '_token_url' ], $fields );
 		if ( ! is_array( $answer ) || ! is_array( json_decode( (string) $answer['body'], true ) ) ) {
-			return self::json( 502, array( 'error' => 'temporarily_unavailable', 'error_description' => 'Google could not be reached; try again later.' ) );
+			return self::json( 502, array( 'error' => 'temporarily_unavailable', 'error_description' => ( 'google' === $provider ? 'Google' : 'Microsoft' ) . ' could not be reached; try again later.' ) );
 		}
 		return array(
 			'status'  => (int) $answer['status'],
@@ -394,7 +432,7 @@ final class Relay {
 		if ( 'dropbox' === $provider ) {
 			return isset( $this->config['dropbox_app_key'] ) && is_string( $this->config['dropbox_app_key'] ) && 1 === preg_match( '/^[A-Za-z0-9]{8,64}$/', $this->config['dropbox_app_key'] );
 		}
-		foreach ( array( 'google_client_id', 'google_client_secret' ) as $key ) {
+		foreach ( array( $provider . '_client_id', $provider . '_client_secret' ) as $key ) {
 			if ( empty( $this->config[ $key ] ) || ! is_string( $this->config[ $key ] ) ) {
 				return false;
 			}

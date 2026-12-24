@@ -478,8 +478,113 @@ if ( 's3' === $sf_kind ) {
 			Sf_Test::same( true, $entry['oauth']['connected'], 'still connected after saving again:' );
 		},
 	);
+} elseif ( 'onedrive' === $sf_kind || 'onedrive-relay' === $sf_kind ) {
+	$sf_dir = (string) getenv( 'SITEFERRY_FAKE_ONEDRIVE_DIR' );
+	if ( ! is_file( $sf_dir . '/config.json' ) ) {
+		echo "Start the fake Microsoft server first (tests\\wp-storage-check.ps1 does that).\n";
+		exit( 1 );
+	}
+	$sf_config  = json_decode( (string) file_get_contents( $sf_dir . '/config.json' ), true );
+	$sf_base    = $sf_config['base'];
+	$sf_relayed = 'onedrive-relay' === $sf_kind;
+	$sf_folder  = $sf_dir . '/data/files/wp-test';
+	add_filter(
+		'siteferry_onedrive_endpoints',
+		static function () use ( $sf_base ): array {
+			return array(
+				'auth'  => $sf_base . '/authorize',
+				'token' => $sf_base . '/token',
+				'api'   => $sf_base . '/v1.0',
+			);
+		}
+	);
+	if ( $sf_relayed ) {
+		$sf_relay_url = (string) getenv( 'SITEFERRY_FAKE_RELAY_URL' );
+		add_filter( 'siteferry_onedrive_one_click', '__return_true' );
+		add_filter(
+			'siteferry_relay_url',
+			static function () use ( $sf_relay_url ): string {
+				return $sf_relay_url;
+			}
+		);
+	}
+	$sf_oinput = array(
+		'mode'   => $sf_relayed ? 'relay' : 'own',
+		'folder' => 'wp-test',
+	) + ( $sf_relayed ? array() : array(
+		'client_id'     => $sf_config['client_id'],
+		'client_secret' => $sf_config['client_secret'],
+	) );
+	$sf_follow = static function ( string $url ) use ( $sf_relayed ): array {
+		$hop  = static function ( string $to ): string {
+			return (string) wp_remote_retrieve_header( wp_remote_get( $to, array( 'redirection' => 0 ) ), 'location' );
+		};
+		$back = $sf_relayed ? $hop( $hop( $hop( $url ) . '&decision=allow' ) ) : $hop( $url . '&decision=allow' );
+		$query = array();
+		parse_str( (string) wp_parse_url( $back, PHP_URL_QUERY ), $query );
+		return $query + array( 'to' => $back );
+	};
+	$sf_b = array(
+		'id'          => 'onedrive',
+		'where'       => $sf_relayed ? $sf_relay_url . ' and ' . $sf_base : $sf_base,
+		'input'       => $sf_oinput,
+		'secret'      => $sf_relayed ? null : 'client_secret',
+		'invalid'     => array( 'folder' => 'a:b' ),
+		'kept'        => array( 'folder', 'wp-test' ),
+		'test_lines'  => 5,
+		'part'        => 10485760,
+		'wrong_says'  => array( 'refused the client ID or secret' ),
+		'hash'        => static function ( string $name ) use ( $sf_folder ) {
+			clearstatcache();
+			return is_file( $sf_folder . '/' . $name ) ? hash_file( 'sha256', $sf_folder . '/' . $name ) : null;
+		},
+		'blob'        => static function ( string $name ) use ( $sf_folder ) {
+			return is_file( $sf_folder . '/' . $name ) ? $sf_folder . '/' . $name : null;
+		},
+		'names'       => static function () use ( $sf_folder ): array {
+			return is_dir( $sf_folder ) ? array_values( array_diff( scandir( $sf_folder ), array( '.', '..' ) ) ) : array();
+		},
+		'pending'     => static function () use ( $sf_dir ): int {
+			return count( (array) glob( $sf_dir . '/data/sessions/*.part' ) );
+		},
+		'fault'       => static function () use ( $sf_dir ) {
+			file_put_contents( $sf_dir . '/faults.json', '[503,503]' );
+		},
+		'faults_used' => static function () use ( $sf_dir ): bool {
+			return '[]' === (string) file_get_contents( $sf_dir . '/faults.json' );
+		},
+		'after_save'  => static function ( int $admin ) use ( $sf_dir, $sf_oinput, $sf_follow, $sf_relayed ) {
+			list( $status, $start ) = sf_rest( 'POST', '/storage/onedrive/authorize', $admin );
+			Sf_Test::same( 200, $status, 'authorize: ' . wp_json_encode( $start ) );
+			Sf_Test::ok( $sf_relayed === ( false !== strpos( $start['redirect_uri'], '?' ) ), 'Microsoft takes no "?" in the address of an own app: ' . $start['redirect_uri'] );
+			$back = $sf_follow( $start['url'] );
+			Sf_Test::ok( isset( $back['code'], $back['state'] ), 'a code and the state came back: ' . wp_json_encode( $back ) );
+			if ( ! $sf_relayed ) {
+				wp_set_current_user( $admin );
+				Sf_Test::ok( \SiteFerry\Storage\Oauth_State::waiting( 'onedrive', $back['state'] ), 'the dashboard passes this answer on' );
+				Sf_Test::ok( ! \SiteFerry\Storage\Oauth_State::waiting( 'dropbox', $back['state'] ) && ! \SiteFerry\Storage\Oauth_State::waiting( 'onedrive', str_repeat( 'a', 48 ) ), 'and no other' );
+				wp_set_current_user( 0 );
+			}
+			list( $status, $entry ) = sf_rest( 'POST', '/storage/onedrive/connect', $admin, array(), array( 'code' => $back['code'], 'state' => $back['state'] ) );
+			Sf_Test::same( 200, $status, 'connect: ' . wp_json_encode( $entry ) );
+			Sf_Test::same( 'tester@example.com', $entry['oauth']['account'] );
+			Sf_Test::ok( Destinations::ready( 'onedrive' ), 'ready after connecting' );
+
+			global $wpdb;
+			$raw                = (string) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", Destinations::OPTION ) );
+			list( , $overview ) = sf_rest( 'GET', '/storage', $admin );
+			$config             = json_decode( (string) file_get_contents( $sf_dir . '/config.json' ), true );
+			$tokens             = array_keys( json_decode( (string) file_get_contents( $sf_dir . '/data/state.json' ), true )['refresh'] );
+			Sf_Test::same( 1, count( $tokens ) );
+			foreach ( array_merge( $tokens, array( $config['client_secret'] ) ) as $secret ) {
+				Sf_Test::ok( false === strpos( $raw, $secret ) && false === strpos( wp_json_encode( $overview ), $secret ), 'tokens and secret are stored encrypted and not sent to the browser' );
+			}
+			list( , $entry ) = sf_rest( 'POST', '/storage/onedrive', $admin, array(), $sf_oinput );
+			Sf_Test::same( true, $entry['oauth']['connected'], 'still connected after saving again:' );
+		},
+	);
 } else {
-	echo "Set SITEFERRY_TEST_STORAGE to s3, ftp, gdrive or dropbox (tests\\wp-storage-check.ps1 does that).\n";
+	echo "Set SITEFERRY_TEST_STORAGE to s3, webdav, ftp, gdrive, dropbox or onedrive (tests\\wp-storage-check.ps1 does that).\n";
 	exit( 1 );
 }
 
@@ -728,7 +833,7 @@ Sf_Test::run(
 		list( $status, $job ) = sf_rest( 'POST', "/jobs/$id/run", 0, array( 'X-SiteFerry-Job' => $token ), array( 'seconds' => 0 ) );
 		Sf_Test::same( 200, $status );
 		Sf_Test::same( 'running', $job['status'], 'one slice sends one part: ' . wp_json_encode( $job['progress'] ) );
-		Sf_Test::same( 8388608, $job['progress']['done'], 'bytes sent after one slice:' );
+		Sf_Test::same( isset( $sf_b['part'] ) ? $sf_b['part'] : 8388608, $job['progress']['done'], 'bytes sent after one slice:' );
 		Sf_Test::same( 1, $sf_b['pending'](), 'unfinished upload on the storage:' );
 
 		list( $status, $job ) = sf_rest( 'POST', "/jobs/$id/cancel", 0, array( 'X-SiteFerry-Job' => $token ) );

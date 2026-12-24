@@ -80,6 +80,18 @@ final class Oauth_State {
 	}
 
 	/**
+	 * Whether a state belongs to a sign-in the current user started for a destination and that is
+	 * still open (it stays open).
+	 *
+	 * @param string $destination Destination id.
+	 * @param string $state       State from the answer.
+	 */
+	public static function waiting( string $destination, string $state ): bool {
+		$saved = preg_match( '/^[a-f0-9]{48}$/', $state ) ? get_transient( self::key() ) : null;
+		return is_array( $saved ) && isset( $saved['destination'], $saved['state'] ) && $saved['destination'] === $destination && hash_equals( (string) $saved['state'], hash( 'sha256', $state ) );
+	}
+
+	/**
 	 * Transient name for the current user.
 	 */
 	private static function key(): string {

@@ -12,6 +12,8 @@
       gdrive-relay: the same, plus the real relay (relay\public\index.php, port 18771) in between
       dropbox: tests\tools\fake-dropbox-server.php under "php -S" (port 18773), OAuth and API v2
       dropbox-relay: the same, with the browser passing through the real relay (port 18771)
+      onedrive: tests\tools\fake-onedrive-server.php under "php -S" (port 18777), sign-in and Graph
+      onedrive-relay: the same, signing in through the real relay (port 18771)
     The backup sent first is the database only; -Full sends the whole site without media instead,
     started through the REST API (slow on a big site: use it when the transfer code changes).
     With -Serve the server of -Driver keeps running for browser tests until Enter is pressed; the
@@ -23,7 +25,7 @@
 #>
 param(
     [string] $Site = 'siteferry-src',
-    [ValidateSet('s3', 'webdav', 'ftp', 'gdrive', 'gdrive-relay', 'dropbox', 'dropbox-relay', 'all')] [string] $Driver = 'all',
+    [ValidateSet('s3', 'webdav', 'ftp', 'gdrive', 'gdrive-relay', 'dropbox', 'dropbox-relay', 'onedrive', 'onedrive-relay', 'all')] [string] $Driver = 'all',
     [switch] $Serve,
     [switch] $Keep,
     [switch] $Full
@@ -112,6 +114,40 @@ function Start-FakeServer([string] $Kind, [string] $Dir) {
         $relay = Start-Php @('-n', '-S', "127.0.0.1:$relayPort", (Join-Path $root 'relay\public\index.php')) $Dir 'relay' $relayPort
         return @($dropbox, $relay)
     }
+    if ($Kind -eq 'onedrive' -or $Kind -eq 'onedrive-relay') {
+        $port = 18777
+        $relayPort = 18771
+        $config = [ordered] @{
+            base          = "http://127.0.0.1:$port"
+            client_id     = [guid]::NewGuid().ToString()
+            client_secret = 'x~' + (New-TestKey 30).Replace('+', 'x').Replace('/', 'y')
+        }
+        if ($Kind -eq 'onedrive-relay') { $config.redirect_uris = @("http://127.0.0.1:$relayPort/siteferry/microsoft/callback") }
+        Write-Json (Join-Path $Dir 'config.json') $config
+        New-Item -ItemType Directory -Force (Join-Path $Dir 'data') | Out-Null
+        $env:SITEFERRY_FAKE_ONEDRIVE_DIR = $Dir
+        $onedrive = Start-Php @('-n', '-d', 'memory_limit=512M', '-S', "127.0.0.1:$port", (Join-Path $root 'tests\tools\fake-onedrive-server.php')) $Dir 'onedrive' $port
+        if ($Kind -eq 'onedrive') { return @($onedrive) }
+
+        $key = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
+        $relayConfig = Join-Path $Dir 'relay-config.php'
+        $lines = @(
+            '<?php',
+            'return array(',
+            "    'base_url' => 'http://127.0.0.1:$relayPort/siteferry',",
+            "    'signing_key' => '$key',",
+            "    'microsoft_client_id' => '$($config.client_id)',",
+            "    'microsoft_client_secret' => '$($config.client_secret)',",
+            "    'microsoft_auth_url' => 'http://127.0.0.1:$port/authorize',",
+            "    'microsoft_token_url' => 'http://127.0.0.1:$port/token',",
+            ');'
+        )
+        [IO.File]::WriteAllText($relayConfig, ($lines -join "`n"), (New-Object Text.UTF8Encoding $false))
+        $env:SITEFERRY_RELAY_CONFIG = $relayConfig
+        $env:SITEFERRY_FAKE_RELAY_URL = "http://127.0.0.1:$relayPort/siteferry"
+        $relay = Start-Php @('-n', '-d', "extension_dir=$extDir", '-d', 'extension=curl', '-S', "127.0.0.1:$relayPort", (Join-Path $root 'relay\public\index.php')) $Dir 'relay' $relayPort
+        return @($onedrive, $relay)
+    }
     if ($Kind -eq 'gdrive' -or $Kind -eq 'gdrive-relay') {
         $port = 18769
         $config = [ordered] @{
@@ -182,7 +218,7 @@ function Start-FakeServer([string] $Kind, [string] $Dir) {
     return @(Start-Php $arguments $Dir 'server' $port)
 }
 
-$kinds = if ($Driver -eq 'all') { @('s3', 'webdav', 'ftp', 'gdrive', 'gdrive-relay', 'dropbox', 'dropbox-relay') } else { @($Driver) }
+$kinds = if ($Driver -eq 'all') { @('s3', 'webdav', 'ftp', 'gdrive', 'gdrive-relay', 'dropbox', 'dropbox-relay', 'onedrive', 'onedrive-relay') } else { @($Driver) }
 if ($Serve -and $kinds.Count -ne 1) { throw 'Use -Serve with one -Driver.' }
 
 $failed = 0
@@ -205,7 +241,7 @@ foreach ($kind in $kinds) {
     }
     finally {
         foreach ($server in $servers) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
-        foreach ($name in 'SITEFERRY_TEST_STORAGE', 'SITEFERRY_FAKE_S3_DIR', 'SITEFERRY_FAKE_S3_URL', 'SITEFERRY_FAKE_FTP_DIR', 'SITEFERRY_FAKE_WEBDAV_DIR', 'SITEFERRY_FAKE_GOOGLE_DIR', 'SITEFERRY_FAKE_DROPBOX_DIR', 'SITEFERRY_RELAY_CONFIG', 'SITEFERRY_FAKE_RELAY_URL') {
+        foreach ($name in 'SITEFERRY_TEST_STORAGE', 'SITEFERRY_FAKE_S3_DIR', 'SITEFERRY_FAKE_S3_URL', 'SITEFERRY_FAKE_FTP_DIR', 'SITEFERRY_FAKE_WEBDAV_DIR', 'SITEFERRY_FAKE_GOOGLE_DIR', 'SITEFERRY_FAKE_DROPBOX_DIR', 'SITEFERRY_FAKE_ONEDRIVE_DIR', 'SITEFERRY_RELAY_CONFIG', 'SITEFERRY_FAKE_RELAY_URL') {
             Remove-Item "Env:\$name" -ErrorAction SilentlyContinue
         }
         if (-not $Keep) {

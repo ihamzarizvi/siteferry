@@ -34,4 +34,10 @@ return array(
 	// PKCE, and the tokens go straight between each site and Dropbox. Leave it empty to offer
 	// only Google Drive.
 	'dropbox_app_key'      => '',
+
+	// From Microsoft Entra, App registrations: SiteFerry's app for any organizational directory and
+	// personal accounts, with the Web redirect URI base_url plus /microsoft/callback, and a client
+	// secret (its Value; it expires after at most 24 months). Leave both empty not to offer OneDrive.
+	'microsoft_client_id'     => '',
+	'microsoft_client_secret' => '',
 );

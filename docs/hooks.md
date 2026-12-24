@@ -138,7 +138,8 @@ add_filter( 'siteferry_checklist_items', function ( $items ) {
 - `siteferry_relay_url( string $url )`: the one-click sign-in service (default
   `https://auth.xsofty.com/siteferry`).
 - `siteferry_move_to_self( bool $allow )`, `siteferry_gdrive_endpoints( array )`,
-  `siteferry_dropbox_endpoints( array )`: for tests.
+  `siteferry_dropbox_endpoints( array )`, `siteferry_onedrive_endpoints( array )`,
+  `siteferry_onedrive_one_click( bool )`: for tests.
 
 ## WP-CLI output
 

@@ -36,8 +36,9 @@ final class Destinations {
 		'gdrive'  => Gdrive_Driver::class,
 		'dropbox' => Dropbox_Driver::class,
 		's3'      => S3_Driver::class,
-		'webdav'  => Webdav_Driver::class,
-		'ftp'     => Ftp_Driver::class,
+		'onedrive' => Onedrive_Driver::class,
+		'webdav'   => Webdav_Driver::class,
+		'ftp'      => Ftp_Driver::class,
 	);
 
 	/** Destination id => [name, short name]. */
@@ -45,8 +46,9 @@ final class Destinations {
 		'gdrive'  => array( 'Google Drive', 'Google Drive' ),
 		'dropbox' => array( 'Dropbox', 'Dropbox' ),
 		's3'      => array( 'S3-compatible storage', 'S3' ),
-		'webdav'  => array( 'WebDAV', 'WebDAV' ),
-		'ftp'     => array( 'FTP server', 'FTP' ),
+		'onedrive' => array( 'OneDrive', 'OneDrive' ),
+		'webdav'   => array( 'WebDAV', 'WebDAV' ),
+		'ftp'      => array( 'FTP server', 'FTP' ),
 	);
 
 	/**
@@ -238,7 +240,7 @@ final class Destinations {
 	 */
 	public static function connect( string $id, string $code, string $state ): void {
 		$verifier = Oauth_State::finish( $id, $state );
-		if ( '' === $code || strlen( $code ) > 2048 || preg_match( '/[\x00-\x20\x7f]/', $code ) ) {
+		if ( '' === $code || strlen( $code ) > 4096 || preg_match( '/[\x00-\x20\x7f]/', $code ) ) {
 			throw new Job_Exception( __( 'The answer from the provider has no valid authorization code.', 'siteferry' ), Job_Exception::STEP );
 		}
 		$before = self::stored();
@@ -363,9 +365,16 @@ final class Destinations {
 	 * Where the provider sends the administrator back: the SiteFerry page, which hands the answer
 	 * to the REST API with the administrator's nonce (nothing is saved from the GET itself).
 	 *
+	 * Microsoft takes no "?" in a redirect address where personal accounts may sign in: with an app
+	 * of one's own for OneDrive the browser comes back to the dashboard, which passes it on
+	 * (Admin::pass_sign_in()).
+	 *
 	 * @param string $id Destination id.
 	 */
 	public static function redirect_uri( string $id ): string {
+		if ( 'onedrive' === $id && 'relay' !== ( self::stored()['onedrive']['settings']['mode'] ?? 'own' ) ) {
+			return admin_url( 'index.php' );
+		}
 		return admin_url( 'admin.php?page=siteferry&oauth=' . rawurlencode( $id ) );
 	}
 

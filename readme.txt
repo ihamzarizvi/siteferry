@@ -26,6 +26,7 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 = Store anywhere =
 
 * **Google Drive** and **Dropbox**, connected with one click.
+* **OneDrive**, personal or for work, with a Microsoft app of your own.
 * **Amazon S3** and S3-compatible storage: Backblaze B2, Wasabi, Cloudflare R2, DigitalOcean Spaces, MinIO.
 * **WebDAV:** Nextcloud, ownCloud, a Synology or other NAS.
 * **FTP and FTPS** servers.
@@ -172,6 +173,12 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 * **What and why:** Dropbox's cloud storage for backup copies, used only if you connect Dropbox on the Storage tab.
 * **What is sent, and when:** when you connect, your browser signs in at Dropbox (www.dropbox.com) and this site exchanges the sign-in code for access tokens (api.dropboxapi.com). When you (or a schedule you set) send, list, download or delete backups, SiteFerry uses the Dropbox API (api.dropboxapi.com, content.dropboxapi.com) with access to its own app folder only.
 * **Terms and privacy:** Dropbox's [terms of service](https://www.dropbox.com/terms) and [privacy policy](https://www.dropbox.com/privacy).
+
+= Microsoft OneDrive =
+
+* **What and why:** Microsoft's cloud storage for backup copies, used only if you connect OneDrive on the Storage tab.
+* **What is sent, and when:** when you connect, your browser signs in at Microsoft and this site exchanges the sign-in code for access tokens (login.microsoftonline.com). When you (or a schedule you set) send, list, download, check or delete backups, SiteFerry uses Microsoft Graph (graph.microsoft.com), and the upload and download addresses it gives, with access to the app's own folder only.
+* **Terms and privacy:** the [Microsoft services agreement](https://www.microsoft.com/servicesagreement) and [privacy statement](https://privacy.microsoft.com/privacystatement).
 
 = Slack and Discord =
 

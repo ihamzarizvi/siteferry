@@ -319,4 +319,35 @@ Sf_Test::run(
 	}
 );
 
+Sf_Test::run(
+	'Microsoft: start, callback and token work as for Google, with its own client, secret and scopes',
+	static function () use ( $sf_state, $sf_challenge ) {
+		$sent   = array();
+		$back   = 'https://example.com/wp-admin/admin.php?page=siteferry&oauth=onedrive';
+		$config = array( 'base_url' => 'https://auth.example.test/siteferry', 'signing_key' => str_repeat( 'k', 40 ), 'microsoft_client_id' => 'ms-client', 'microsoft_client_secret' => 'ms-secret' );
+		$relay  = new Relay(
+			$config,
+			static function ( string $url, array $fields ) use ( &$sent ) {
+				$sent[] = array( $url, $fields );
+				return array( 'status' => 200, 'body' => '{"access_token":"a"}' );
+			}
+		);
+		$start  = $relay->handle( 'GET', '/siteferry/microsoft/start', array( 'return' => $back, 'state' => $sf_state, 'challenge' => $sf_challenge ), '' );
+		$query  = sf_location_query( $start );
+		Sf_Test::same( 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', strtok( $start['headers']['Location'], '?' ) );
+		Sf_Test::same( 'https://auth.example.test/siteferry/microsoft/callback', $query['redirect_uri'] );
+		Sf_Test::ok( false === strpos( $start['headers']['Location'], 'ms-secret' ), 'the secret stays here' );
+		Sf_Test::same( 400, $relay->handle( 'GET', '/siteferry/microsoft/start', array( 'return' => SF_R_RETURN, 'state' => $sf_state, 'challenge' => $sf_challenge ), '' )['status'], 'only back to the OneDrive page:' );
+		$code   = str_repeat( 'c', 3000 );
+		$answer = sf_location_query( $relay->handle( 'GET', '/siteferry/microsoft/callback', array( 'code' => $code, 'state' => $query['state'] ), '' ) );
+		Sf_Test::same( array( $code, $sf_state ), array( $answer['code'], $answer['state'] ) );
+		Sf_Test::same( 503, $relay->handle( 'GET', '/siteferry/google/callback', array( 'code' => 'x', 'state' => $query['state'] ), '' )['status'], 'Google is not set up here:' );
+		$relay->handle( 'POST', '/siteferry/microsoft/token', array(), http_build_query( array( 'grant_type' => 'refresh_token', 'refresh_token' => str_repeat( 'r', 5000 ), 'client_id' => 'mine' ) ) );
+		Sf_Test::same( 'https://login.microsoftonline.com/common/oauth2/v2.0/token', $sent[0][0] );
+		Sf_Test::same( array( 'ms-client', 'ms-secret' ), array( $sent[0][1]['client_id'], $sent[0][1]['client_secret'] ) );
+		Sf_Test::ok( false !== strpos( $sent[0][1]['scope'], 'AppFolder' ), 'scope' );
+		Sf_Test::same( 503, sf_relay()->handle( 'GET', '/siteferry/microsoft/start', array(), '' )['status'], 'not offered without its client:' );
+	}
+);
+
 exit( Sf_Test::finish( 'test-relay' ) );

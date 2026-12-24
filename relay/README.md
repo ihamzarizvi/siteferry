@@ -72,6 +72,22 @@ Backups never pass through the relay: sites upload to and download from Google o
 4. Open `https://auth.xsofty.com/siteferry/`: it must answer `SiteFerry relay`.
 5. On a test site, choose "Sign in with Google" or "Sign in with Dropbox" on SiteFerry's Storage tab.
 
+### SiteFerry's Microsoft app (OneDrive)
+
+1. In [Microsoft Entra](https://entra.microsoft.com), **App registrations**, **New registration**. Name:
+   SiteFerry (the folder in each user's OneDrive is Apps → SiteFerry). Account types: **any
+   organizational directory and personal Microsoft accounts**.
+2. Redirect URI: **Web**, `https://auth.xsofty.com/siteferry/microsoft/callback` (exactly `base_url` +
+   `/microsoft/callback`).
+3. **API permissions**, Microsoft Graph, delegated: `Files.ReadWrite.AppFolder`, `offline_access`,
+   `openid`, `email`, `profile`.
+4. Copy the **Application (client) ID** into `microsoft_client_id`. **Certificates & secrets**, new
+   client secret: copy its **Value** into `microsoft_client_secret`. It expires after at most 24
+   months: put a reminder in the calendar, since every site's renewals stop with it.
+5. Upload `src/class-relay.php`, then set `ONE_CLICK` to true in
+   `includes/storage/class-onedrive-driver.php` for the next release. Until then the plugin offers
+   only "Use my own Microsoft app".
+
 ### SiteFerry's Dropbox app
 
 1. In the [Dropbox App Console](https://www.dropbox.com/developers/apps), click **Create app**:

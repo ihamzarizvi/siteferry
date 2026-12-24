@@ -31,6 +31,7 @@ final class Admin {
 	 */
 	public static function init(): void {
 		add_action( 'admin_menu', array( self::class, 'menu' ) );
+		add_action( 'admin_init', array( self::class, 'pass_sign_in' ) );
 		add_filter( 'plugin_row_meta', array( self::class, 'row_meta' ), 10, 2 );
 	}
 
@@ -464,6 +465,7 @@ final class Admin {
 					// The ones most people have, which only need a sign-in, come first.
 					self::render_destination( 'gdrive', 'dashicons-google', __( 'Google Drive', 'siteferry' ), __( 'Sign in with your Google account', 'siteferry' ), array( self::class, 'render_gdrive' ) );
 					self::render_destination( 'dropbox', 'dashicons-cloud-saved', __( 'Dropbox', 'siteferry' ), __( 'Sign in with your Dropbox account', 'siteferry' ), array( self::class, 'render_dropbox' ) );
+					self::render_destination( 'onedrive', 'dashicons-cloud-upload', __( 'OneDrive', 'siteferry' ), \SiteFerry\Storage\Onedrive_Driver::one_click() ? __( 'Sign in with your Microsoft account', 'siteferry' ) : __( 'Microsoft\'s cloud storage, with an app of your own', 'siteferry' ), array( self::class, 'render_onedrive' ) );
 					self::render_destination( 's3', 'dashicons-cloud', __( 'S3-compatible storage', 'siteferry' ), __( 'Amazon S3, Backblaze B2, Wasabi, Cloudflare R2, DigitalOcean Spaces, MinIO', 'siteferry' ), array( self::class, 'render_s3' ) );
 					self::render_destination( 'webdav', 'dashicons-admin-site-alt', __( 'WebDAV', 'siteferry' ), __( 'Nextcloud, ownCloud, Synology and other servers', 'siteferry' ), array( self::class, 'render_webdav' ) );
 					self::render_destination( 'ftp', 'dashicons-networking', __( 'FTP server', 'siteferry' ), __( 'FTPS (encrypted) or plain FTP', 'siteferry' ), array( self::class, 'render_ftp' ) );
@@ -1375,6 +1377,109 @@ final class Admin {
 			<?php self::render_split(); ?>
 			<p class="sf-form-actions">
 				<button type="button" class="button button-primary" data-role="connect" data-label-relay="<?php esc_attr_e( 'Sign in with Dropbox', 'siteferry' ); ?>" data-label-own="<?php esc_attr_e( 'Connect to Dropbox', 'siteferry' ); ?>"><?php esc_html_e( 'Sign in with Dropbox', 'siteferry' ); ?></button>
+				<button type="submit" class="button"><?php esc_html_e( 'Save', 'siteferry' ); ?></button>
+				<button type="button" class="button" data-role="test"><?php esc_html_e( 'Test connection', 'siteferry' ); ?></button>
+				<button type="button" class="button" data-role="disconnect" hidden><?php esc_html_e( 'Disconnect', 'siteferry' ); ?></button>
+				<button type="button" class="button-link button-link-delete" data-role="remove"><?php esc_html_e( 'Remove these settings', 'siteferry' ); ?></button>
+			</p>
+			<div class="sf-result" data-role="result" role="status" hidden></div>
+		</form>
+		<?php
+	}
+
+	/**
+	 * Back from Microsoft's sign-in on the dashboard (see Destinations::redirect_uri()): goes on to
+	 * the SiteFerry page, which finishes it. Only the answer to a sign-in this user started for
+	 * OneDrive is passed on, and only to that page; nothing is saved here.
+	 */
+	public static function pass_sign_in(): void {
+		global $pagenow;
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- The state is the check; the page sends it on with a nonce.
+		$state = isset( $_GET['state'] ) && is_string( $_GET['state'] ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : '';
+		if ( 'index.php' !== $pagenow || '' === $state || ! \SiteFerry\Storage\Oauth_State::waiting( 'onedrive', $state ) ) {
+			return;
+		}
+		$answer = array( 'state' => $state );
+		foreach ( array( 'code', 'error' ) as $key ) {
+			if ( isset( $_GET[ $key ] ) && is_string( $_GET[ $key ] ) ) {
+				$answer[ $key ] = preg_replace( '/[^\x21-\x7e]/', '', wp_unslash( $_GET[ $key ] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- printable ASCII only, encoded below.
+			}
+		}
+		// phpcs:enable
+		wp_safe_redirect( admin_url( 'admin.php?page=siteferry&oauth=onedrive&' . http_build_query( $answer, '', '&', PHP_QUERY_RFC3986 ) ) );
+		exit;
+	}
+
+	/**
+	 * Prints the OneDrive settings form: the administrator's own Microsoft app and, once SiteFerry's
+	 * is set up, one-click sign-in.
+	 */
+	private static function render_onedrive(): void {
+		$one_click = \SiteFerry\Storage\Onedrive_Driver::one_click();
+		$redirect  = admin_url( 'index.php' );
+		$host      = (string) wp_parse_url( \SiteFerry\Storage\Gdrive_Driver::relay_url(), PHP_URL_HOST );
+		?>
+		<form id="siteferry-storage-onedrive" class="siteferry-storage-form" data-destination="onedrive" method="post" action="#" autocomplete="off">
+			<p<?php echo $one_click ? '' : ' hidden'; ?>>
+				<label for="siteferry-onedrive-mode"><?php esc_html_e( 'Sign-in:', 'siteferry' ); ?></label>
+				<select id="siteferry-onedrive-mode" name="mode" data-default="<?php echo $one_click ? 'relay' : 'own'; ?>">
+					<?php if ( $one_click ) : ?>
+						<option value="relay"><?php esc_html_e( 'Sign in with Microsoft (recommended)', 'siteferry' ); ?></option>
+					<?php endif; ?>
+					<option value="own"><?php esc_html_e( 'Use my own Microsoft app (advanced)', 'siteferry' ); ?></option>
+				</select>
+			</p>
+			<p class="description" data-mode="relay">
+				<?php
+				printf(
+					/* translators: %s: host name of the sign-in service */
+					esc_html__( 'Sign in with your Microsoft account; no keys needed. The sign-in goes through SiteFerry\'s sign-in service at %s, which adds SiteFerry\'s app secret and stores nothing. Backups go straight between this site and SiteFerry\'s own folder in your OneDrive (Apps, SiteFerry); SiteFerry cannot see anything else there.', 'siteferry' ),
+					'<strong>' . esc_html( $host ) . '</strong>'
+				);
+				?>
+			</p>
+			<p class="description" data-mode="own"><?php esc_html_e( 'Microsoft asks for an app of your own, made once and free. SiteFerry then sees only that app\'s folder in your OneDrive (under Apps), nothing else.', 'siteferry' ); ?></p>
+			<details class="siteferry-howto" data-mode="own">
+				<summary><?php esc_html_e( 'How to make your Microsoft app (once)', 'siteferry' ); ?></summary>
+				<ol>
+					<li><?php esc_html_e( 'Sign in at entra.microsoft.com and open App registrations, New registration. Give it a name: the folder in your OneDrive is named after it.', 'siteferry' ); ?></li>
+					<li><?php esc_html_e( 'Under "Supported account types", choose the one with any organizational directory and personal Microsoft accounts.', 'siteferry' ); ?></li>
+					<li><?php esc_html_e( 'Under "Redirect URI", choose Web and enter the address below (Microsoft accepts http only for localhost). Click Register.', 'siteferry' ); ?></li>
+					<li><?php esc_html_e( 'Copy the Application (client) ID from the Overview to here.', 'siteferry' ); ?></li>
+					<li><?php esc_html_e( 'Open Certificates & secrets, New client secret. Copy its Value (not its ID) to here. It expires after the time you choose, at most two years: make a new one before then.', 'siteferry' ); ?></li>
+				</ol>
+			</details>
+			<table class="form-table" role="presentation">
+				<tr data-mode="own">
+					<th scope="row"><?php esc_html_e( 'Redirect URI', 'siteferry' ); ?></th>
+					<td>
+						<code class="siteferry-redirect" data-role="redirect"><?php echo esc_html( $redirect ); ?></code>
+						<button type="button" class="button button-small" data-role="copy" data-copy="<?php echo esc_attr( $redirect ); ?>"><?php esc_html_e( 'Copy', 'siteferry' ); ?></button>
+						<p class="description"><?php esc_html_e( 'Register exactly this address with your Microsoft app.', 'siteferry' ); ?></p>
+					</td>
+				</tr>
+				<tr data-mode="own">
+					<th scope="row"><label for="siteferry-onedrive-client_id"><?php esc_html_e( 'Client ID', 'siteferry' ); ?></label></th>
+					<td><input type="text" class="regular-text" id="siteferry-onedrive-client_id" name="client_id" placeholder="00000000-0000-0000-0000-000000000000" spellcheck="false" autocomplete="off"></td>
+				</tr>
+				<tr data-mode="own">
+					<th scope="row"><label for="siteferry-onedrive-client_secret"><?php esc_html_e( 'Client secret', 'siteferry' ); ?></label></th>
+					<td>
+						<input type="password" class="regular-text" id="siteferry-onedrive-client_secret" name="client_secret" spellcheck="false" autocomplete="new-password">
+						<p class="description" data-role="secret-note"><?php esc_html_e( 'Stored encrypted. It is never shown again.', 'siteferry' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="siteferry-onedrive-folder"><?php esc_html_e( 'Folder in the app folder', 'siteferry' ); ?></label></th>
+					<td>
+						<input type="text" class="regular-text" id="siteferry-onedrive-folder" name="folder" placeholder="<?php esc_attr_e( '(the app folder itself)', 'siteferry' ); ?>" spellcheck="false" autocomplete="off">
+						<p class="description"><?php esc_html_e( 'Optional, for example the site\'s name when several sites share one OneDrive. Created with the first backup.', 'siteferry' ); ?></p>
+					</td>
+				</tr>
+			</table>
+			<?php self::render_split(); ?>
+			<p class="sf-form-actions">
+				<button type="button" class="button button-primary" data-role="connect" data-label-relay="<?php esc_attr_e( 'Sign in with Microsoft', 'siteferry' ); ?>" data-label-own="<?php esc_attr_e( 'Connect to OneDrive', 'siteferry' ); ?>"><?php esc_html_e( 'Connect to OneDrive', 'siteferry' ); ?></button>
 				<button type="submit" class="button"><?php esc_html_e( 'Save', 'siteferry' ); ?></button>
 				<button type="button" class="button" data-role="test"><?php esc_html_e( 'Test connection', 'siteferry' ); ?></button>
 				<button type="button" class="button" data-role="disconnect" hidden><?php esc_html_e( 'Disconnect', 'siteferry' ); ?></button>
