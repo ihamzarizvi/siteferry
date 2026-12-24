@@ -58,17 +58,38 @@ final class Safety_Step implements Step {
 			$job->log( 'info', 'No safety backup, as asked.' );
 			return true;
 		}
+		$archive = basename( (string) $job->option( 'archive' ) );
+		$label   = Labels::get( $archive );
+		$what    = null !== $label && '' !== $label['title'] ? $label['title'] : $archive;
+		return self::make(
+			$job,
+			$budget,
+			array(
+				/* translators: %s: name of the backup being restored */
+				'title' => sprintf( __( 'Before restoring %s', 'siteferry' ), $what ),
+				'tags'  => array( self::TAG ),
+			),
+			/* translators: %s: the reason, ending with a full stop */
+			__( 'The safety backup could not be made: %s Nothing on this site has changed. To restore without one, untick "Make a safety backup" and try again.', 'siteferry' )
+		);
+	}
+
+	/**
+	 * Makes a backup of the whole site inside another job, one slice at a time. The job's result
+	 * gets it as "safety".
+	 *
+	 * @param Job          $job    The job it is made for.
+	 * @param Slice_Budget $budget Work limit.
+	 * @param array        $label  Title and tags of the backup.
+	 * @param string       $failed Message when it fails; %s is the reason.
+	 * @return bool Whether it is made.
+	 * @throws Job_Exception If the backup fails.
+	 */
+	public static function make( Job $job, Slice_Budget $budget, array $label, string $failed ): bool {
 		$state = $job->state( self::STATE );
 		if ( empty( $state['export'] ) ) {
-			$archive = basename( (string) $job->option( 'archive' ) );
-			$label   = Labels::get( $archive );
-			$what    = null !== $label && '' !== $label['title'] ? $label['title'] : $archive;
 			list( $export ) = Export::start(
-				array(
-					/* translators: %s: name of the backup being restored */
-					'title' => sprintf( __( 'Before restoring %s', 'siteferry' ), $what ),
-					'tags'  => array( self::TAG ),
-				),
+				$label,
 				null,
 				'safety',
 				$job->id()
@@ -84,7 +105,7 @@ final class Safety_Step implements Step {
 		$progress = $export->progress();
 		$job->set_progress( sprintf( /* translators: %s: the progress of the safety backup */ __( 'Safety backup: %s', 'siteferry' ), $progress['message'] ), (int) $progress['done'], (int) $progress['total'] );
 		if ( Job::STATUS_FAILED === $export->status() ) {
-			throw new Job_Exception( sprintf( /* translators: %s: the reason, ending with a full stop */ __( 'The safety backup could not be made: %s Nothing on this site has changed. To restore without one, untick "Make a safety backup" and try again.', 'siteferry' ), $export->error() ), Job_Exception::STEP );
+			throw new Job_Exception( sprintf( $failed, $export->error() ), Job_Exception::STEP );
 		}
 		if ( ! $export->finished() ) {
 			return false;

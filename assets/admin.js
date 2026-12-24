@@ -22,6 +22,7 @@
 		staging: __( 'A staging copy', 'siteferry' ),
 		'staging-delete': __( 'Deleting the staging copy', 'siteferry' ),
 		checklist: __( 'Updating addresses from the checklist', 'siteferry' ),
+		reset: __( 'A site reset', 'siteferry' ),
 	};
 	const JOB_TYPES = {
 		export: __( 'Backup', 'siteferry' ),
@@ -32,6 +33,7 @@
 		staging: __( 'Staging copy', 'siteferry' ),
 		'staging-delete': __( 'Delete staging copy', 'siteferry' ),
 		checklist: __( 'Update addresses (checklist)', 'siteferry' ),
+		reset: __( 'Site reset', 'siteferry' ),
 	};
 	const JOB_STATES = {
 		pending: [ __( 'Not started', 'siteferry' ), 'is-busy' ],
@@ -69,6 +71,8 @@
 		'staging.fix': __( 'Addresses', 'siteferry' ),
 		'staging.finish': __( 'Finish', 'siteferry' ),
 		'staging.delete': __( 'Delete', 'siteferry' ),
+		'reset.backup': __( 'Backup', 'siteferry' ),
+		'reset.apply': __( 'Reset', 'siteferry' ),
 		upload: __( 'Upload', 'siteferry' ),
 	};
 	// Files at the top of a backup that describe it rather than being site content.
@@ -97,6 +101,7 @@
 		move: 'restore',
 		drive: 'restore',
 		staging: 'tools',
+		reset: 'tools',
 		checklist: 'tools',
 		access: 'tools',
 		log: 'activity',
@@ -7546,7 +7551,7 @@
 				const moving = job.type === 'export' && job.step && ( job.step.names || [] ).indexOf( 'move.send' ) !== -1;
 				// A restore whose rollback could not put everything back: what is not back, and Try again.
 				const unfinished =
-					job.type === 'import' && job.status === 'failed' && job.result && job.result.rollback_errors
+					( job.type === 'import' || job.type === 'reset' ) && job.status === 'failed' && job.result && job.result.rollback_errors
 						? el(
 								'div',
 								{ class: 'sf-job-left' },
@@ -7815,6 +7820,8 @@
 			loadStaging();
 		} else if ( event.target.id === 'siteferry-checklist' && ! checklistBusy ) {
 			loadChecklist();
+		} else if ( event.target.id === 'siteferry-reset' && ! resetBusy ) {
+			loadReset();
 		} else if ( event.target.id === 'siteferry-access' ) {
 			loadAccess();
 		}
@@ -8061,6 +8068,181 @@
 		}
 	}
 
+	// ------------------------------------------------------------ Reset site
+
+	let resetBusy = false;
+	let resetInfo = null;
+
+	/** What a reset would remove here. */
+	async function loadReset() {
+		const form = $( 'siteferry-reset-form' );
+		const blocked = $( 'siteferry-reset-blocked' );
+		try {
+			resetInfo = await api( 'GET', 'reset' );
+		} catch ( error ) {
+			resetInfo = { blockers: [ error.message ] };
+		}
+		blocked.hidden = ! resetInfo.blockers.length;
+		blocked.replaceChildren( ...resetInfo.blockers.map( ( text ) => el( 'p', { text } ) ) );
+		form.hidden = blocked.hidden === false;
+		if ( ! form.hidden ) {
+			renderReset( resetInfo );
+		}
+	}
+
+	/** One tick box of "Clean up parts": its name, how much there is, and what exactly goes. */
+	function resetChoice( group, value, name, count, note, open ) {
+		const box = el( 'input', { type: 'checkbox', name: group, value } );
+		box.disabled = ! open;
+		return el( 'label', { class: 'sf-reset-part' + ( open ? '' : ' is-empty' ) }, [
+			box,
+			el( 'span', { class: 'sf-reset-name', text: name } ),
+			el( 'span', { class: 'sf-reset-count', text: count } ),
+			...( note ? [ el( 'span', { class: 'sf-reset-note', text: note } ) ] : [] ),
+		] );
+	}
+
+	function renderReset( info ) {
+		const c = info.counts;
+		const nothing = __( 'none', 'siteferry' );
+		const number = ( n ) => ( n ? n.toLocaleString() : nothing );
+		const gone = [
+			c.posts && sprintf( /* translators: %s: a number */ _n( '%s post', '%s posts', c.posts, 'siteferry' ), c.posts.toLocaleString() ),
+			c.pages && sprintf( /* translators: %s: a number */ _n( '%s page', '%s pages', c.pages, 'siteferry' ), c.pages.toLocaleString() ),
+			c.comments && sprintf( /* translators: %s: a number */ _n( '%s comment', '%s comments', c.comments, 'siteferry' ), c.comments.toLocaleString() ),
+			c.media && sprintf( /* translators: %s: a number */ _n( '%s item in the media library (its files stay in the uploads folder)', '%s items in the media library (their files stay in the uploads folder)', c.media, 'siteferry' ), c.media.toLocaleString() ),
+			__( 'Menus, widgets, categories and all settings', 'siteferry' ),
+		].filter( Boolean );
+		if ( info.tables.length ) {
+			gone.push( sprintf( /* translators: %s: a number */ _n( '%s table of plugins, with its data', '%s tables of plugins, with their data', info.tables.length, 'siteferry' ), info.tables.length.toLocaleString() ) );
+		}
+		if ( c.users ) {
+			gone.push( sprintf( /* translators: %s: a number */ _n( '%s other user', '%s other users', c.users, 'siteferry' ), c.users.toLocaleString() ) );
+		}
+		const kept = [
+			sprintf( /* translators: %s: the user's login name */ __( 'Your account (%s), as administrator', 'siteferry' ), info.user ),
+			__( 'The site\'s name, address, language and time zone', 'siteferry' ),
+			c.active
+				? sprintf( /* translators: %s: a number */ _n( 'All plugins and themes; %s plugin is switched off', 'All plugins and themes; %s plugins are switched off', c.active, 'siteferry' ), c.active.toLocaleString() )
+				: __( 'All plugins and themes', 'siteferry' ),
+			sprintf( /* translators: %s: name of a theme */ __( 'The theme will be %s', 'siteferry' ), info.theme.name ),
+			__( 'SiteFerry, its settings and all backups', 'siteferry' ),
+		];
+		$( 'siteferry-reset-gone' ).replaceChildren( ...gone.map( ( text ) => el( 'li', { text } ) ) );
+		$( 'siteferry-reset-kept' ).replaceChildren( ...kept.map( ( text ) => el( 'li', { text } ) ) );
+
+		const list = ( names ) => names.join( ', ' );
+		const locked = __( 'This site does not allow deleting plugins and themes.', 'siteferry' );
+		$( 'siteferry-reset-parts' ).replaceChildren(
+			resetChoice( 'part', 'comments', __( 'Comments', 'siteferry' ), number( c.comments ), __( 'Comments, pingbacks and trackbacks. Shop order notes and reviews stay.', 'siteferry' ), c.comments > 0 ),
+			resetChoice( 'part', 'media', __( 'Media library', 'siteferry' ), number( c.media ), __( 'All images and files, and everything in the year folders of the uploads folder. Posts that use them will show gaps.', 'siteferry' ), true ),
+			resetChoice( 'part', 'plugins', __( 'Unused plugins', 'siteferry' ), number( info.plugins.length ), info.files ? list( info.plugins ) : locked, info.files && info.plugins.length > 0 ),
+			resetChoice( 'part', 'themes', __( 'Unused themes', 'siteferry' ), number( info.themes.length ), info.files ? list( info.themes ) : locked, info.files && info.themes.length > 0 ),
+			resetChoice( 'part', 'temporary', __( 'Temporary data', 'siteferry' ), number( info.temporary ), __( 'Saved results (transients) that WordPress and plugins make again when they need them.', 'siteferry' ), info.temporary > 0 )
+		);
+		$( 'siteferry-reset-tables-box' ).hidden = ! info.tables.length;
+		$( 'siteferry-reset-tables' ).replaceChildren(
+			...info.tables.map( ( table ) =>
+				resetChoice(
+					'table',
+					table.name,
+					table.name,
+					sprintf( /* translators: 1: number of rows, 2: a size, such as 3 MB */ _n( '%1$s row, %2$s', '%1$s rows, %2$s', table.rows, 'siteferry' ), table.rows.toLocaleString(), bytes( table.bytes ) ),
+					'',
+					true
+				)
+			)
+		);
+		$( 'siteferry-reset-confirm-label' ).textContent = sprintf( /* translators: %s: the site's name */ __( 'Type the site\'s name to confirm: %s', 'siteferry' ), info.name );
+		$( 'siteferry-reset-confirm' ).value = '';
+		syncReset();
+	}
+
+	/** What is chosen in the form. */
+	function resetPicks() {
+		const form = $( 'siteferry-reset-form' );
+		const ticked = ( name ) => [ ...form.querySelectorAll( 'input[name="' + name + '"]:checked' ) ].map( ( box ) => box.value );
+		const fresh = form.querySelector( 'input[name="mode"]:checked' ).value === 'fresh';
+		return { mode: fresh ? 'fresh' : 'clean', parts: fresh ? [] : ticked( 'part' ), tables: fresh ? [] : ticked( 'table' ) };
+	}
+
+	/** The button works once something is chosen and the name is typed. */
+	function syncReset() {
+		if ( ! resetInfo || ! resetInfo.name ) {
+			return;
+		}
+		const picks = resetPicks();
+		const fresh = picks.mode === 'fresh';
+		const plain = ( text ) => text.replace( /\s+/g, ' ' ).trim().toLowerCase();
+		const chosen = fresh || picks.parts.length + picks.tables.length > 0;
+		const named = plain( $( 'siteferry-reset-confirm' ).value ) === plain( resetInfo.name );
+		$( 'siteferry-reset-fresh' ).hidden = ! fresh;
+		$( 'siteferry-reset-clean' ).hidden = fresh;
+		$( 'siteferry-reset-start' ).textContent = fresh ? __( 'Back up, then reset the site', 'siteferry' ) : __( 'Back up, then clear these', 'siteferry' );
+		$( 'siteferry-reset-start' ).disabled = resetBusy || ! chosen || ! named;
+		$( 'siteferry-reset-why' ).textContent = ! chosen ? __( 'Tick what to clear.', 'siteferry' ) : named ? '' : __( 'Type the site\'s name first.', 'siteferry' );
+		const count = $( 'siteferry-reset-tables-count' );
+		count.hidden = ! picks.tables.length;
+		count.textContent = picks.tables.length;
+	}
+
+	async function startReset( event ) {
+		event.preventDefault();
+		if ( resetBusy || $( 'siteferry-reset-start' ).disabled ) {
+			return;
+		}
+		resetBusy = true;
+		$( 'siteferry-reset-start' ).disabled = true;
+		try {
+			const started = await api( 'POST', 'reset', { json: { ...resetPicks(), confirm: $( 'siteferry-reset-confirm' ).value } } );
+			store.set( JOB_KEY, { id: started.job.id, type: started.job.type, token: started.token } );
+			await runReset( started.job.id, started.token );
+		} catch ( error ) {
+			resetBusy = false;
+			syncReset();
+			notice( error.message, 'error' );
+		}
+	}
+
+	/** Runs a reset to its end: the backup (which can be cancelled), then the reset itself. */
+	async function runReset( id, token ) {
+		resetBusy = true;
+		$( 'siteferry-reset-form' ).hidden = true;
+		const view = progressView( 'siteferry-reset-progress', [ __( 'This site', 'siteferry' ), __( 'After the reset', 'siteferry' ) ] );
+		view.start( __( 'Making a backup first...', 'siteferry' ) );
+		const again = () => el( 'p', { class: 'sf-actions' }, [ button( __( 'Back to the form', 'siteferry' ), () => {
+			$( 'siteferry-reset-progress' ).hidden = true;
+			loadReset();
+		}, 'button' ) ] );
+		try {
+			const job = await driveJob( id, token, progressHandler( view ), view );
+			store.remove( JOB_KEY );
+			if ( job.status === 'done' ) {
+				const fresh = job.result.reset.mode === 'fresh';
+				view.finish( true, fresh ? __( 'The site starts fresh', 'siteferry' ) : __( 'Cleaned up', 'siteferry' ), [
+					el( 'p', { text: __( 'Not what you wanted? "Undo" is at the top of the Backups tab for 7 days.', 'siteferry' ) } ),
+					el( 'p', { class: 'sf-actions' }, [
+						el( 'a', { class: 'button button-primary', href: cfg.home, target: '_blank', rel: 'noopener', text: __( 'View the site', 'siteferry' ) } ),
+						button( __( 'Reload this page', 'siteferry' ), () => window.location.reload(), 'button' ),
+					] ),
+				] );
+				const status = await api( 'GET', 'status' );
+				renderUndo( status.undo );
+			} else {
+				const left = job.result && job.result.rollback_errors;
+				view.finish( false, __( 'Stopped', 'siteferry' ), [
+					el( 'p', { text: job.error || job.status } ),
+					el( 'p', { text: left ? __( 'Not everything could be put back. See History for what is left and "Try again".', 'siteferry' ) : __( 'This site is as it was.', 'siteferry' ) } ),
+					again(),
+				] );
+			}
+		} catch ( error ) {
+			view.finish( false, __( 'Stopped', 'siteferry' ), [ el( 'p', { text: error.message } ), again() ] );
+		} finally {
+			resetBusy = false;
+		}
+	}
+
 	// ------------------------------------------------------------ After-move checklist
 
 	let checklistBusy = false;
@@ -8233,6 +8415,14 @@
 			return;
 		}
 		const moved = siteKey( undo.from ) !== siteKey( undo.to );
+		const kinds = {
+			/* translators: %s: when, such as today, 7:21 PM */
+			fresh: [ __( 'Site reset %s.', 'siteferry' ), __( 'Undo this reset', 'siteferry' ) ],
+			/* translators: %s: when, such as today, 7:21 PM */
+			clean: [ __( 'Site cleaned up %s.', 'siteferry' ), __( 'Undo this clean-up', 'siteferry' ) ],
+		};
+		/* translators: %s: when, such as today, 7:21 PM */
+		const [ happened, undoText ] = kinds[ undo.kind ] || [ __( 'Restored %s.', 'siteferry' ), __( 'Undo this restore', 'siteferry' ) ];
 		box.replaceChildren(
 			el( 'p', {}, [
 				el( 'strong', {
@@ -8243,11 +8433,7 @@
 								hostOf( undo.from ),
 								when( undo.time, true )
 						  )
-						: sprintf(
-								/* translators: %s: when, such as today, 7:21 PM */
-								__( 'Restored %s.', 'siteferry' ),
-								when( undo.time, true )
-						  ),
+						: sprintf( happened, when( undo.time, true ) ),
 				} ),
 				' ' +
 					( undo.kept
@@ -8259,7 +8445,7 @@
 						: __( 'A safety backup of the site as it was just before is kept. Changed your mind?', 'siteferry' ) ),
 			] ),
 			el( 'p', { class: 'sf-actions' }, [
-				button( __( 'Undo this restore', 'siteferry' ), ( event ) => ( undo.kept ? undoKept( undo, event.currentTarget ) : undoRestore( undo ) ), 'button button-primary' ),
+				button( undoText, ( event ) => ( undo.kept ? undoKept( undo, event.currentTarget ) : undoRestore( undo ) ), 'button button-primary' ),
 				button( __( 'Keep it as it is', 'siteferry' ), () => dismissUndo( undo ), 'button sf-quiet' ),
 			] )
 		);
@@ -8268,7 +8454,7 @@
 
 	/** Puts back the site as it was before the last restore, from the copy kept on this server. */
 	async function undoKept( undo, trigger ) {
-		if ( ! window.confirm( __( 'Undo the last restore? This site goes back to how it was just before it, files and database. Changes made since then are lost.', 'siteferry' ) ) ) {
+		if ( ! window.confirm( undo.kind ? __( 'Undo the reset? This site goes back to how it was just before it. Changes made since then are lost.', 'siteferry' ) : __( 'Undo the last restore? This site goes back to how it was just before it, files and database. Changes made since then are lost.', 'siteferry' ) ) ) {
 			return;
 		}
 		const box = $( 'siteferry-undo' );
@@ -8281,7 +8467,7 @@
 			const left = done.left || [];
 			box.replaceChildren(
 				el( 'p', {}, [
-					el( 'strong', { text: __( 'Restore undone.', 'siteferry' ) } ),
+					el( 'strong', { text: undo.kind ? __( 'Reset undone.', 'siteferry' ) : __( 'Restore undone.', 'siteferry' ) } ),
 					' ' + __( 'This site is as it was just before it. You may need to log in again.', 'siteferry' ),
 				] ),
 				...( left.length
@@ -8299,7 +8485,7 @@
 		} catch ( error ) {
 			box.querySelectorAll( 'button' ).forEach( ( b ) => ( b.disabled = false ) );
 			if ( trigger ) {
-				trigger.textContent = __( 'Undo this restore', 'siteferry' );
+				trigger.textContent = undo.kind ? __( 'Undo', 'siteferry' ) : __( 'Undo this restore', 'siteferry' );
 			}
 			notice( error.message, 'error' );
 		}
@@ -8315,7 +8501,7 @@
 			source: cfg.home,
 			time: undo.time,
 			/* translators: name of the safety backup; used inside sentences such as Restore this site to “the site before the last restore” */
-			title: __( 'the site before the last restore', 'siteferry' ),
+			title: undo.kind ? __( 'the site before the reset', 'siteferry' ) : __( 'the site before the last restore', 'siteferry' ),
 			size: 0,
 		} );
 	}
@@ -8387,6 +8573,10 @@
 			} else if ( active.type === 'staging' || active.type === 'staging-delete' ) {
 				toggleDrawer( 'staging', true );
 				await runStaging( active.id, token, active.type === 'staging-delete' );
+			} else if ( active.type === 'reset' ) {
+				resetBusy = true; // Opening the tool shows this job, not the form.
+				toggleDrawer( 'reset', true );
+				await runReset( active.id, token );
 			} else if ( active.type === 'checklist' ) {
 				toggleDrawer( 'checklist', true );
 				await runChecklistJob( active.id, token );
@@ -8440,6 +8630,10 @@
 				toggleDrawer( 'options', false ); // A click beside the sheet.
 			}
 		} );
+		if ( $( 'siteferry-reset-form' ) ) {
+			$( 'siteferry-reset-form' ).addEventListener( 'submit', startReset );
+			$( 'siteferry-reset-form' ).addEventListener( 'input', syncReset );
+		}
 		document.querySelectorAll( '.sf-tool' ).forEach( ( tool ) => tool.addEventListener( 'toggle', toolOpened ) );
 		$( 'siteferry-task-back' ).addEventListener( 'click', leaveTask );
 		$( 'siteferry-parked' ).addEventListener( 'click', showRestore );

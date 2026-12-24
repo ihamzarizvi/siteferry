@@ -135,6 +135,8 @@ final class Admin_Bar {
 				return __( 'Deleting the staging copy', 'siteferry' );
 			case 'checklist':
 				return __( 'Updating addresses', 'siteferry' );
+			case 'reset':
+				return __( 'Site reset', 'siteferry' );
 			default:
 				return __( 'SiteFerry job', 'siteferry' );
 		}

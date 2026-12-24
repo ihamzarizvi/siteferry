@@ -158,6 +158,8 @@ final class Rest {
 			array( '/undo/dismiss', WP_REST_Server::CREATABLE, 'dismiss_undo', $restore ),
 			array( '/undo/restore', WP_REST_Server::CREATABLE, 'undo_restore', $restore ),
 			array( '/review', WP_REST_Server::CREATABLE, 'answer_review', $view ),
+			array( '/reset', WP_REST_Server::READABLE, 'reset', $restore ),
+			array( '/reset', WP_REST_Server::CREATABLE, 'start_reset', $restore ),
 			array( '/staging', WP_REST_Server::READABLE, 'staging', $view ),
 			array( '/staging', WP_REST_Server::CREATABLE, 'start_staging', $settings ),
 			array( '/staging/delete', WP_REST_Server::CREATABLE, 'delete_staging', $restore ),
@@ -735,6 +737,34 @@ final class Rest {
 	public static function can_fix_checklist( WP_REST_Request $request ): bool {
 		$item = (string) $request['item'];
 		return \SiteFerry\Checklist::fixable( $item ) && Caps::can( \SiteFerry\Checklist::FIX_CAPS[ $item ] );
+	}
+
+	/**
+	 * What resetting this site would remove, and why it cannot be reset if so.
+	 */
+	public static function reset(): array {
+		return \SiteFerry\Reset\Reset::overview();
+	}
+
+	/**
+	 * Starts a reset: a backup first, then the reset.
+	 *
+	 * @param WP_REST_Request $request Request with "mode", "parts", "tables" and "confirm" (the site's name).
+	 */
+	public static function start_reset( WP_REST_Request $request ): array {
+		self::assert_idle();
+		$params = (array) $request->get_json_params();
+		$list   = static function ( string $key ) use ( $params ): array {
+			return isset( $params[ $key ] ) && is_array( $params[ $key ] ) ? array_values( array_filter( $params[ $key ], 'is_string' ) ) : array();
+		};
+		$text   = static function ( string $key ) use ( $params ): string {
+			return isset( $params[ $key ] ) && is_string( $params[ $key ] ) ? $params[ $key ] : '';
+		};
+		list( $job, $token ) = \SiteFerry\Reset\Reset::start( $text( 'mode' ), $list( 'parts' ), $list( 'tables' ), $text( 'confirm' ) );
+		return array(
+			'job'   => $job->summary(),
+			'token' => $token,
+		);
 	}
 
 	/**

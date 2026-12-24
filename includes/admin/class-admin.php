@@ -473,7 +473,7 @@ final class Admin {
 			<section class="siteferry-panel" data-panel="tools" hidden>
 				<div class="sf-page-head">
 					<h2 class="sf-page-title"><?php esc_html_e( 'Tools', 'siteferry' ); ?></h2>
-					<p class="sf-lead"><?php esc_html_e( 'Try changes on a copy, find problems after a move, and choose who may use SiteFerry.', 'siteferry' ); ?></p>
+					<p class="sf-lead"><?php esc_html_e( 'Try changes on a copy, find problems after a move, start the site over, and choose who may use SiteFerry.', 'siteferry' ); ?></p>
 				</div>
 				<div class="sf-dests">
 				<details class="sf-dest sf-tool" id="siteferry-checklist">
@@ -521,6 +521,59 @@ final class Admin {
 						<div class="sf-result" id="siteferry-staging-result" role="status" hidden></div>
 					</div>
 				</details>
+				<?php if ( ! is_multisite() && \SiteFerry\Security\Caps::can( \SiteFerry\Security\Caps::RESTORE ) ) : ?>
+				<details class="sf-dest sf-tool" id="siteferry-reset">
+					<summary class="sf-dest-head">
+						<span class="sf-dest-icon dashicons dashicons-image-rotate" aria-hidden="true"></span>
+						<span class="sf-dest-text">
+							<span class="sf-dest-name"><?php esc_html_e( 'Reset site', 'siteferry' ); ?></span>
+							<span class="sf-dest-state"><?php esc_html_e( 'Start over with an empty WordPress, or clear only some parts', 'siteferry' ); ?></span>
+						</span>
+					</summary>
+					<div class="sf-dest-body">
+						<div id="siteferry-reset-blocked" class="sf-result is-failed" hidden></div>
+						<form id="siteferry-reset-form" class="sf-reset" novalidate hidden>
+							<div class="sf-choices" role="radiogroup" aria-label="<?php esc_attr_e( 'What to reset', 'siteferry' ); ?>">
+								<label class="sf-choice">
+									<input type="radio" name="mode" value="fresh" checked>
+									<span class="sf-choice-name"><?php esc_html_e( 'Start fresh', 'siteferry' ); ?></span>
+									<span class="sf-choice-note"><?php esc_html_e( 'Content, settings and plugin data go. Like a new WordPress.', 'siteferry' ); ?></span>
+								</label>
+								<label class="sf-choice">
+									<input type="radio" name="mode" value="clean">
+									<span class="sf-choice-name"><?php esc_html_e( 'Clean up parts', 'siteferry' ); ?></span>
+									<span class="sf-choice-note"><?php esc_html_e( 'Clear only what you tick. Everything else stays.', 'siteferry' ); ?></span>
+								</label>
+							</div>
+							<div id="siteferry-reset-fresh" class="sf-reset-lists">
+								<div class="sf-reset-list is-gone">
+									<h3 class="sf-sub"><?php esc_html_e( 'Goes', 'siteferry' ); ?></h3>
+									<ul id="siteferry-reset-gone"></ul>
+								</div>
+								<div class="sf-reset-list is-kept">
+									<h3 class="sf-sub"><?php esc_html_e( 'Stays', 'siteferry' ); ?></h3>
+									<ul id="siteferry-reset-kept"></ul>
+								</div>
+							</div>
+							<div id="siteferry-reset-clean" hidden>
+								<div id="siteferry-reset-parts" class="sf-reset-parts"></div>
+								<details class="sf-more" id="siteferry-reset-tables-box">
+									<summary><?php esc_html_e( 'Tables of plugins', 'siteferry' ); ?> <span class="sf-more-count" id="siteferry-reset-tables-count" hidden></span></summary>
+									<p class="description"><?php esc_html_e( 'SiteFerry cannot tell which plugin made a table. Tick only tables of plugins you no longer use.', 'siteferry' ); ?></p>
+									<div id="siteferry-reset-tables" class="sf-reset-parts"></div>
+								</details>
+							</div>
+							<p class="sf-reset-safe"><?php esc_html_e( 'SiteFerry makes a full backup first. You can undo the reset with one click for 7 days, and restore the backup after that.', 'siteferry' ); ?></p>
+							<p class="sf-field">
+								<label for="siteferry-reset-confirm" id="siteferry-reset-confirm-label"></label>
+								<input type="text" id="siteferry-reset-confirm" autocomplete="off" spellcheck="false">
+							</p>
+							<p class="sf-actions"><button type="submit" class="button button-primary sf-danger" id="siteferry-reset-start" disabled></button> <span class="sf-reset-why" id="siteferry-reset-why" aria-live="polite"></span></p>
+						</form>
+						<div id="siteferry-reset-progress" class="sf-progress" hidden></div>
+					</div>
+				</details>
+				<?php endif; ?>
 				<?php if ( ! is_multisite() ) : ?>
 				<details class="sf-dest sf-tool" id="siteferry-access">
 					<summary class="sf-dest-head">

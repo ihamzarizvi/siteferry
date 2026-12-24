@@ -57,6 +57,8 @@ final class Runner {
 		'staging.finish'  => \SiteFerry\Staging\Finish_Step::class,
 		'staging.delete'  => \SiteFerry\Staging\Delete_Step::class,
 		'checklist.replace' => \SiteFerry\Checklist_Step::class,
+		'reset.backup'    => \SiteFerry\Reset\Backup_Step::class,
+		'reset.apply'     => \SiteFerry\Reset\Reset_Step::class,
 	);
 
 	/** File in the job folder that asks the running slice to end early, so the job can be cancelled. */

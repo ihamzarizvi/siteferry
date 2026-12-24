@@ -108,7 +108,7 @@ final class Activity {
 		foreach ( is_array( $also ) ? $also : array() as $value ) {
 			$places[] = (string) $value;
 		}
-		if ( array() === $places && in_array( $job->type(), array( 'export', 'import', 'staging', 'staging-delete' ), true ) ) {
+		if ( array() === $places && in_array( $job->type(), array( 'export', 'import', 'staging', 'staging-delete', 'reset' ), true ) ) {
 			$places[] = 'local';
 		}
 		return array_values( array_unique( $places ) );
