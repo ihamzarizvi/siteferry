@@ -7288,7 +7288,7 @@
 		const s = schedule.settings;
 		const state = $( 'siteferry-schedule-state' );
 		if ( state ) {
-			state.textContent = s.enabled ? __( 'On', 'siteferry' ) : __( 'Off', 'siteferry' );
+			state.textContent = s.enabled ? _x( 'On', 'automatic backups', 'siteferry' ) : _x( 'Off', 'automatic backups', 'siteferry' );
 			state.className = 'sf-tab-state' + ( s.enabled ? ' is-on' : '' );
 			state.hidden = false;
 		}

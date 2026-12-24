@@ -25,6 +25,7 @@ final class Plugin {
 	 * each area is added.
 	 */
 	public static function boot(): void {
+		Translations::register();
 		add_action( 'init', array( __CLASS__, 'upgrade' ) );
 		Rest\Rest::register();
 		Schedule\Schedule::register();

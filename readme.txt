@@ -46,6 +46,7 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 * **Move a site** straight from one server to another with a one-time key, encrypted end to end.
 * **Change domain:** addresses are replaced everywhere, serialized data included.
 * **Staging:** a private copy of the site in a subfolder, to test changes safely, and bring them to the live site.
+* **Languages:** English, Spanish, German and French.
 * **Health check:** after a move or restore, finds old addresses, http links on https sites, permalink, email and cache problems, with one-click fixes.
 * **Multisite:** back up whole networks, take one site out, or add a site to a network.
 * **.wpress files:** imports and makes backups in the All-in-One WP Migration format.

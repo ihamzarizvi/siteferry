@@ -1697,10 +1697,15 @@
 /* A backup, where its copies are, its size, and what can be done with it. */
 .sf-list .sf-row.sf-backup {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(120px, 250px) 76px 142px;
+	grid-template-columns: minmax(0, 1fr) minmax(120px, 250px) 76px var(--sf-row-actions, 142px);
 	align-items: center;
 	gap: 0 18px;
 	padding: 10px 20px;
+}
+
+/* "Wiederherstellen" is a longer button. */
+.sf-list:lang(de) {
+	--sf-row-actions: 172px;
 }
 
 .sf-group {

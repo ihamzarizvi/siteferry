@@ -57,6 +57,17 @@ add_filter(
 
 $sf_kind = (string) getenv( 'SITEFERRY_TEST_STORAGE' );
 
+// The test sets the storage up anew and removes it at the end: never one somebody uses.
+$sf_used = get_option( Destinations::OPTION );
+$sf_used = is_array( $sf_used ) && isset( $sf_used[ explode( '-', $sf_kind )[0] ] ) ? (array) $sf_used[ explode( '-', $sf_kind )[0] ] : array();
+if ( ! empty( $sf_used['auth'] ) || ! empty( $sf_used['secrets'] ) ) {
+	echo "This storage is already set up on this site. Run the test on a site where it is not.\n";
+	exit( 1 );
+}
+if ( array() !== $sf_used ) {
+	Destinations::remove( explode( '-', $sf_kind )[0] ); // Put back at the end.
+}
+
 // What differs between the storages: settings, messages, and how to look at the fake's files.
 if ( 's3' === $sf_kind ) {
 	$sf_dir = (string) getenv( 'SITEFERRY_FAKE_S3_DIR' );
@@ -1053,6 +1064,9 @@ foreach ( $sf_local as $sf_name ) {
 }
 if ( Destinations::configured( $sf_id ) ) {
 	Destinations::remove( $sf_id );
+	if ( array() !== $sf_used ) { // Settings without a sign-in, as they were.
+		update_option( Destinations::OPTION, array( $sf_id => $sf_used ) + (array) get_option( Destinations::OPTION, array() ), false );
+	}
 }
 
 exit( Sf_Test::finish( 'wp/test-storage (' . $sf_id . ')' ) );

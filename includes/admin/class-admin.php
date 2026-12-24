@@ -864,7 +864,7 @@ final class Admin {
 							</select>
 						</p>
 						<p class="sf-field" data-when="weekly">
-							<label for="siteferry-schedule-weekday"><?php esc_html_e( 'On', 'siteferry' ); ?></label>
+							<label for="siteferry-schedule-weekday"><?php echo esc_html_x( 'On', 'followed by a day of the week', 'siteferry' ); ?></label>
 							<select id="siteferry-schedule-weekday" name="weekday">
 								<?php foreach ( $days as $number => $day ) : ?>
 									<option value="<?php echo esc_attr( (string) $number ); ?>"><?php echo esc_html( $day ); ?></option>

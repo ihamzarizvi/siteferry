@@ -65,7 +65,7 @@ final class Merge_Step implements Step {
 			throw new Job_Exception( __( 'This site is not a multisite network; a backup can only be added as a new site to a network.', 'siteferry' ), Job_Exception::STEP );
 		}
 		if ( null !== $from_network ) {
-			throw new Job_Exception( __( 'This is a backup of a whole network; only a single-site backup can be added as a new site. Take one site out of it first ("Extract one site").', 'siteferry' ), Job_Exception::STEP );
+			throw new Job_Exception( __( 'This is a backup of a whole network; only a single-site backup can be added as a new site. Take one site out of it first ("Take one site out…").', 'siteferry' ), Job_Exception::STEP );
 		}
 		if ( 'wpress' === $job->option( 'format' ) ) {
 			throw new Job_Exception( __( 'A .wpress backup cannot be added as a new site yet; restore it into a single site first.', 'siteferry' ), Job_Exception::STEP );

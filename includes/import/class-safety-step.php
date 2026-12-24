@@ -70,7 +70,7 @@ final class Safety_Step implements Step {
 				'tags'  => array( self::TAG ),
 			),
 			/* translators: %s: the reason, ending with a full stop */
-			__( 'The safety backup could not be made: %s Nothing on this site has changed. To restore without one, untick "Make a safety backup" and try again.', 'siteferry' )
+			__( 'The safety backup could not be made: %s Nothing on this site has changed. To restore without one, untick "Also save this site as a backup file first" and try again.', 'siteferry' )
 		);
 	}
 

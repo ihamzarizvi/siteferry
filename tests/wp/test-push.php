@@ -228,6 +228,8 @@ Sf_Test::run(
 		global $wpdb;
 		$id = Staging::record()['id'];
 		sf_push_done( Staging::start_delete() );
+		Undo_Copy::work( 30 ); // What WP-Cron does after an undo.
+		Sf_Test::same( array(), $wpdb->get_col( "SHOW TABLES LIKE 'sft%'" ), 'tables of undone pushes are gone:' );
 		Sf_Test::same( array(), $wpdb->get_col( "SHOW TABLES LIKE '" . $wpdb->esc_like( $sf_stage ) . "%'" ) );
 		Sf_Test::ok( ! is_dir( ABSPATH . 'staging' ) && ! is_file( Push::list_file( $id ) ) && false === get_option( Push::OPTION ), 'folder, list and facts are gone' );
 	}
