@@ -1635,10 +1635,64 @@
 	/**
 	 * Shows a built Google picker. It takes the focus before it moves into place, which scrolls a
 	 * long page to its end; the page goes back to where the dialog is.
+	 *
+	 * Google's window has no way out when it asks to sign in first, so it gets one here: a Close
+	 * button next to it, Escape, and a click beside it.
 	 */
 	function showPicker( picker ) {
 		const y = window.scrollY;
+		const opened = Date.now();
+		let seen = false;
+		let timer = 0;
+		const closer = button( __( 'Close', 'siteferry' ), () => close(), 'button sf-picker-close' );
+		closer.prepend( el( 'span', { class: 'dashicons dashicons-no-alt', 'aria-hidden': 'true' } ) );
+		const tidy = () => {
+			clearInterval( timer );
+			closer.remove();
+			document.removeEventListener( 'keydown', onKey );
+			document.removeEventListener( 'click', onClick );
+		};
+		const close = () => {
+			tidy();
+			picker.setVisible( false );
+		};
+		const onKey = ( event ) => {
+			if ( event.key === 'Escape' ) {
+				close();
+			}
+		};
+		const onClick = ( event ) => {
+			if ( event.target.classList && event.target.classList.contains( 'picker-dialog-bg' ) ) {
+				close();
+			}
+		};
+		/** Keeps the button next to Google's window, and removes it once that window has closed. */
+		const follow = () => {
+			const dialog = Array.from( document.querySelectorAll( '.picker-dialog' ) ).find( ( node ) => node.getClientRects().length && getComputedStyle( node ).visibility !== 'hidden' );
+			if ( ! dialog ) {
+				if ( seen || Date.now() - opened > 20000 ) {
+					tidy();
+				}
+				return;
+			}
+			seen = true;
+			if ( ! closer.isConnected ) {
+				document.body.append( closer );
+			}
+			const box = dialog.getBoundingClientRect();
+			const bar = $( 'wpadminbar' );
+			const least = ( bar ? Math.max( 0, bar.getBoundingClientRect().bottom ) : 0 ) + 6;
+			const above = box.top - closer.offsetHeight - 8;
+			const below = box.bottom + 8;
+			// Above the window; under it when there is no room; over its lower edge on a small screen.
+			closer.style.top = ( above >= least ? above : Math.min( below, window.innerHeight - closer.offsetHeight - 8 ) ) + 'px';
+			closer.style.right = Math.max( 8, document.documentElement.clientWidth - box.right ) + 'px';
+		};
+		document.addEventListener( 'keydown', onKey );
+		document.addEventListener( 'click', onClick );
+		timer = setInterval( follow, 150 );
 		picker.setVisible( true );
+		follow();
 		[ 0, 150, 500 ].forEach( ( ms ) =>
 			setTimeout( () => {
 				if ( document.querySelector( '.picker-dialog' ) ) {

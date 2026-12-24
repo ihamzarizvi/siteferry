@@ -4535,3 +4535,42 @@ details.sf-dest[open] > .sf-dest-head::after {
 		--sf-bar: 0px;
 	}
 }
+
+/* The way out of Google's file picker, which has none while it asks to sign in. (Its window is at 1001.) */
+.wp-core-ui .button.sf-picker-close {
+	position: fixed;
+	z-index: 100001;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 36px;
+	padding: 0 14px 0 10px;
+	border: 1px solid #0e2a45;
+	border-radius: 6px;
+	background: #0e2a45;
+	color: #fff;
+	font-weight: 600;
+	line-height: 1;
+	box-shadow: 0 4px 14px rgba(14, 42, 69, 0.3);
+}
+
+.wp-core-ui .button.sf-picker-close:hover,
+.wp-core-ui .button.sf-picker-close:focus {
+	border-color: #0e2a45;
+	background: #1b436b;
+	color: #fff;
+}
+
+.wp-core-ui .button.sf-picker-close:focus-visible {
+	outline: 2px solid #fff;
+	outline-offset: -4px;
+}
+
+.wp-core-ui .button.sf-picker-close .dashicons {
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	font-size: 18px;
+	line-height: 18px;
+	vertical-align: baseline;
+}
