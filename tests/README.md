@@ -135,6 +135,13 @@ powershell -ExecutionPolicy Bypass -File tests\wp-cli.ps1 siteferry-dst --skip-t
 # a big site: every part goes through a single-threaded "php -S").
 powershell -ExecutionPolicy Bypass -File tests\wp-storage-check.ps1 -Site siteferry-src
 
+# A staging copy brought to the live site, a failure and undo, on a small WordPress of its own (made
+# in -Dir with tables "sfbox_", and removed again; about two minutes).
+powershell -ExecutionPolicy Bypass -File tests\wp-push-check.ps1 -Site siteferry-dst -Dir C:\some\folder
+
+# The table comparison alone, on tables of its own.
+powershell -ExecutionPolicy Bypass -File tests\wp-cli.ps1 siteferry-dst eval-file tests\wp\test-push-tables.php
+
 # Import tests. They REPLACE siteferry-dst's content; run them only with the owner's permission.
 #   site:     export siteferry-src (with marker content) and import it into siteferry-dst
 #   rollback: a backup of siteferry-dst itself (marker content), imported with a simulated failure

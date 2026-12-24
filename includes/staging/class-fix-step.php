@@ -110,13 +110,13 @@ final class Fix_Step implements Step {
 	 *
 	 * @param array $site   The live site's facts (Site_Info).
 	 * @param array $record The staging record.
+	 * @param bool  $back   The other way: from the staging copy to the live site.
 	 * @return array<string,string>
 	 */
-	public static function pairs( array $site, array $record ): array {
+	public static function pairs( array $site, array $record, bool $back = false ): array {
 		$url  = (string) $record['url'];
 		$path = (string) $record['path'];
-		return Replacements::build(
-			array(
+		$live = array(
 				'home'           => $site['home'],
 				'siteurl'        => $site['siteurl'],
 				'wp_content_url' => $site['wp_content_url'],
@@ -124,8 +124,8 @@ final class Fix_Step implements Step {
 				'abspath'        => $site['abspath'],
 				'wp_content_dir' => $site['wp_content_dir'],
 				'uploads_dir'    => $site['uploads_dir'],
-			),
-			array(
+		);
+		$copy = array(
 				'home'           => $url,
 				'siteurl'        => $url,
 				'wp_content_url' => $url . '/wp-content',
@@ -133,8 +133,8 @@ final class Fix_Step implements Step {
 				'abspath'        => $path,
 				'wp_content_dir' => $path . '/wp-content',
 				'uploads_dir'    => $path . '/wp-content/uploads',
-			)
 		);
+		return $back ? Replacements::build( $copy, $live ) : Replacements::build( $live, $copy );
 	}
 
 	/**

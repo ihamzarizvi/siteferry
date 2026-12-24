@@ -46,7 +46,7 @@ final class Staging {
 	const MARKER = '.siteferry-staging';
 
 	/** Steps that make a copy. */
-	const STEPS = array( 'staging.files', 'staging.tables', 'staging.fix', 'staging.finish' );
+	const STEPS = array( 'staging.files', 'staging.tables', 'staging.base', 'staging.fix', 'staging.seal', 'staging.finish' );
 
 	/** The step that deletes it. */
 	const DELETE_STEP = 'staging.delete';
@@ -86,6 +86,7 @@ final class Staging {
 			'copy_of'  => get_option( self::COPY_OPTION ) ?: null,
 		);
 		if ( null !== $record ) {
+			$out['push']            = Push::blocker( $record );
 			$out['record']['nginx'] = 'nginx' === (string) ( isset( $record['server'] ) ? $record['server'] : '' ) ? self::nginx_rule( (string) $record['url'] ) : '';
 		}
 		return $out;

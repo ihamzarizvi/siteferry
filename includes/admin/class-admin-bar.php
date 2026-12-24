@@ -133,6 +133,10 @@ final class Admin_Bar {
 				return __( 'Staging copy', 'siteferry' );
 			case 'staging-delete':
 				return __( 'Deleting the staging copy', 'siteferry' );
+			case 'staging-compare':
+				return __( 'Comparing with the staging copy', 'siteferry' );
+			case 'staging-push':
+				return __( 'Bringing the staging copy live', 'siteferry' );
 			case 'checklist':
 				return __( 'Updating addresses', 'siteferry' );
 			case 'reset':

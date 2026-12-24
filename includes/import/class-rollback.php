@@ -106,7 +106,7 @@ final class Rollback {
 		global $wpdb;
 
 		$result = $job->result();
-		if ( ! in_array( $job->type(), array( 'import', 'reset' ), true ) || Job::STATUS_FAILED !== $job->status() || empty( $result['rollback_errors'] ) || ! is_file( $job->path( Swap_Step::JOURNAL ) ) ) {
+		if ( ! in_array( $job->type(), array( 'import', 'reset', 'staging-push' ), true ) || Job::STATUS_FAILED !== $job->status() || empty( $result['rollback_errors'] ) || ! is_file( $job->path( Swap_Step::JOURNAL ) ) ) {
 			throw new Job_Exception( __( 'This restore has nothing left to put back.', 'siteferry' ), Job_Exception::STEP );
 		}
 		if ( ! $job->lock() ) {

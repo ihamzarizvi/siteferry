@@ -7,7 +7,7 @@ action callback throws: a failing callback is written to the job's log (`job.log
 backup, restore or transfer.
 
 `$job` is a `SiteFerry\Jobs\Job`. Useful methods: `id()`, `type()` (`export`, `import`, `send`,
-`fetch`, `check`, `staging`, `staging-delete`, `checklist`), `status()`, `option( $key )`, `result()`,
+`fetch`, `check`, `staging`, `staging-delete`, `staging-compare`, `staging-push`, `checklist`), `status()`, `option( $key )`, `result()`,
 `created()`, `warnings()`, `path( 'job.log' )`.
 
 ## Actions
@@ -128,6 +128,22 @@ add_filter( 'siteferry_checklist_items', function ( $items ) {
 } );
 ```
 
+### `siteferry_push_live_only_table`
+
+Whether a table stays the live site's when the changes of a staging copy go live. Orders, comments,
+form entries, logs and the like are left out already.
+
+```php
+add_filter(
+	'siteferry_push_live_only_table',
+	function ( bool $keep, string $table ) {
+		return $keep || 'my_bookings' === $table; // Without the table prefix.
+	},
+	10,
+	2
+);
+```
+
 ### Other filters
 
 - `siteferry_move_export_options( array $options )`: the export options of a site-to-site move.
@@ -148,14 +164,14 @@ add_filter( 'siteferry_checklist_items', function ( $items ) {
   take table, json or yaml; `space` and `backups compare` take table or json). Outside a table,
   sizes are bytes.
 - Commands that do something (`export`, `import`, `move`, `receive`, `backups check|delete|recheck`,
-  `storage test|send|fetch|delete`, `schedule run`, `staging create|delete`, `checklist --fix`) take `--porcelain`
+  `storage test|send|fetch|delete`, `schedule run`, `staging create|compare|push|delete`, `checklist --fix`) take `--porcelain`
   (print only the key result) and `--json` (one JSON object). WP-CLI turns `--json` into
   `--format=json`; on `export`, whose `--format` also takes tar or wpress, `--archive=wpress` then
   chooses the kind of file.
 - With `--json` or `--porcelain` nothing else is printed (warnings go to STDERR). A failure with
   `--json` prints `{"ok": false, "error": "..."}` on STDOUT.
 - A command that asks for confirmation (`import`, `backups delete`, `storage delete`,
-  `staging delete`) needs `--yes` together with `--json` or `--porcelain`.
+  `staging push`, `staging delete`) needs `--yes` together with `--json` or `--porcelain`.
 - Exit code: `0` on success, `1` on any error.
 - Shared field names: `name` (backup file name), `path` (absolute), `size` (bytes), `created` (UTC,
   ISO 8601), `place` (`local` or a storage id), `where` (a storage's label), `status`, `warnings`.

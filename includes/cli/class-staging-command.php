@@ -11,6 +11,7 @@ namespace SiteFerry\Cli;
 use SiteFerry\Jobs\Job;
 use SiteFerry\Jobs\Job_Exception;
 use SiteFerry\Security\Storage;
+use SiteFerry\Staging\Push;
 use SiteFerry\Staging\Staging;
 use WP_CLI;
 
@@ -140,6 +141,131 @@ final class Staging_Command {
 		}
 		WP_CLI::log( sprintf( 'Staging copy (%s): %s', $record['status'], $record['url'] ) );
 		WP_CLI::log( sprintf( 'Folder: %s; tables: %s*; made %s; %s.', $record['path'], $record['prefix'], wp_date( 'Y-m-d H:i T', (int) $record['created'] ), size_format( (int) $record['bytes'], 1 ) ?: 'size not known yet' ) );
+	}
+
+	/**
+	 * Shows what changed in the staging copy since it was made. Changes nothing.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--format=<format>]
+	 * : json: print only a JSON object (ok, tables, files, stop, notes, empty). Same as --json.
+	 *
+	 * [--json]
+	 * : The same as --format=json.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp siteferry staging compare
+	 *
+	 * @param string[] $args       Positional arguments (none).
+	 * @param array    $assoc_args Options.
+	 */
+	public function compare( $args, $assoc_args ): void {
+		unset( $args );
+		$mode = Output::mode( $assoc_args );
+		$this->idle( $mode );
+		try {
+			list( $job ) = Push::start_compare();
+		} catch ( Job_Exception $e ) {
+			Output::fail( $mode, $e->getMessage() );
+			return;
+		}
+		Command::drive( $job, Output::HUMAN !== $mode );
+		if ( Job::STATUS_DONE !== $job->status() ) {
+			Output::fail( $mode, 'The comparison was not finished: ' . (string) $job->error() );
+		}
+		$found = (array) $job->result()['push'];
+		if ( Output::HUMAN === $mode ) {
+			foreach ( $found['tables'] as $table ) {
+				WP_CLI::log( sprintf( '%s: %d added, %d changed, %d deleted; %d also changed on the live site', $table['table'], $table['apply'][0], $table['apply'][1], $table['apply'][2], array_sum( $table['conflict'] ) ) );
+			}
+			foreach ( $found['files'] as $file ) {
+				WP_CLI::log( sprintf( 'wp-content/%s: %s%s', $file['item'], $file['kind'], $file['conflict'] ? ' (also changed on the live site)' : '' ) );
+			}
+			foreach ( array_merge( $found['stop'], $found['notes'] ) as $note ) {
+				WP_CLI::warning( $note );
+			}
+		}
+		Output::done( $mode, $found, $found['empty'] ? 'none' : 'changes', $found['empty'] ? 'The staging copy has no changes to bring over.' : 'Bring them to the live site with: wp siteferry staging push', $job->warnings() );
+	}
+
+	/**
+	 * Brings what changed in the staging copy to the live site.
+	 *
+	 * Orders, comments and form entries always stay as they are on the live site, and so does
+	 * everything else added there meanwhile. A full backup is made first.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--only=<part>]
+	 * : Bring over only the database (pages, settings) or only the files (plugins, themes, uploads).
+	 * ---
+	 * options:
+	 *   - database
+	 *   - files
+	 * ---
+	 *
+	 * [--conflicts=<side>]
+	 * : What changed on both sides: keep the live site's (default) or take the copy's.
+	 * ---
+	 * default: live
+	 * options:
+	 *   - live
+	 *   - copy
+	 * ---
+	 *
+	 * [--yes]
+	 * : Do not ask for confirmation.
+	 *
+	 * [--porcelain]
+	 * : Print only the number of rows and of files or folders. Needs --yes.
+	 *
+	 * [--format=<format>]
+	 * : json: print only a JSON object (ok, rows, files, backup). Needs --yes. Same as --json.
+	 *
+	 * [--json]
+	 * : The same as --format=json.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp siteferry staging push
+	 *     wp siteferry staging push --only=files --yes
+	 *
+	 * @param string[] $args       Positional arguments (none).
+	 * @param array    $assoc_args Options.
+	 */
+	public function push( $args, $assoc_args ): void {
+		unset( $args );
+		$mode = Output::mode( $assoc_args );
+		if ( Output::HUMAN !== $mode && empty( $assoc_args['yes'] ) ) {
+			Output::fail( $mode, '--json and --porcelain need --yes (they cannot ask for confirmation).' );
+		}
+		$only = isset( $assoc_args['only'] ) ? (string) $assoc_args['only'] : '';
+		$side = isset( $assoc_args['conflicts'] ) ? (string) $assoc_args['conflicts'] : 'live';
+		if ( ! in_array( $only, array( '', 'database', 'files' ), true ) || ! in_array( $side, array( 'live', 'copy' ), true ) ) {
+			Output::fail( $mode, '--only takes database or files; --conflicts takes live or copy.' );
+		}
+		WP_CLI::confirm( 'Bring the changes of the staging copy to the live site (' . home_url() . ')?', $assoc_args );
+		$this->idle( $mode );
+		try {
+			list( $job ) = Push::start( 'files' !== $only, 'database' !== $only, 'copy' === $side );
+		} catch ( Job_Exception $e ) {
+			Output::fail( $mode, $e->getMessage() );
+			return;
+		}
+		Command::drive( $job, Output::HUMAN !== $mode );
+		if ( Job::STATUS_DONE !== $job->status() ) {
+			Output::fail( $mode, 'The changes were not brought over: ' . (string) $job->error() );
+		}
+		$result = $job->result();
+		Output::done(
+			$mode,
+			(array) $result['pushed'] + array( 'backup' => (string) $result['safety']['name'] ),
+			$result['pushed']['rows'] . ' ' . $result['pushed']['files'],
+			sprintf( 'Done: %d rows, %d files or folders. "Undo" is on the Backups tab for 7 days.', $result['pushed']['rows'], $result['pushed']['files'] ),
+			$job->warnings()
+		);
 	}
 
 	/**

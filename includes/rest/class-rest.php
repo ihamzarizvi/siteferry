@@ -171,6 +171,8 @@ final class Rest {
 			array( '/staging', WP_REST_Server::READABLE, 'staging', $view ),
 			array( '/staging', WP_REST_Server::CREATABLE, 'start_staging', $settings ),
 			array( '/staging/delete', WP_REST_Server::CREATABLE, 'delete_staging', $restore ),
+			array( '/staging/compare', WP_REST_Server::CREATABLE, 'compare_staging', $restore ),
+			array( '/staging/push', WP_REST_Server::CREATABLE, 'push_staging', $restore ),
 			array( '/checklist', WP_REST_Server::READABLE, 'checklist', $view ),
 			array( '/checklist/dismiss', WP_REST_Server::CREATABLE, 'dismiss_checklist', $view ),
 			array( '/checklist/fix/(?P<item>[a-z_]{1,20})', WP_REST_Server::CREATABLE, 'fix_checklist', $fix ),
@@ -815,6 +817,34 @@ final class Rest {
 	public static function domain_hello( WP_REST_Request $request ): array {
 		$proof = $request->get_param( 'proof' );
 		return array( 'here' => is_string( $proof ) && \SiteFerry\Domain\Domain::proves( $proof ) );
+	}
+
+	/**
+	 * Starts looking for what changed in the staging copy (changes nothing).
+	 */
+	public static function compare_staging(): array {
+		self::assert_idle();
+		list( $job, $token ) = \SiteFerry\Staging\Push::start_compare();
+		return array(
+			'job'   => $job->summary(),
+			'token' => $token,
+		);
+	}
+
+	/**
+	 * Starts bringing the staging copy's changes to the live site.
+	 *
+	 * @param WP_REST_Request $request Request with "database", "files" (true or false) and "conflicts"
+	 *                                 (live or copy).
+	 */
+	public static function push_staging( WP_REST_Request $request ): array {
+		self::assert_idle();
+		$params = (array) $request->get_json_params();
+		list( $job, $token ) = \SiteFerry\Staging\Push::start( ! empty( $params['database'] ), ! empty( $params['files'] ), 'copy' === ( $params['conflicts'] ?? '' ) );
+		return array(
+			'job'   => $job->summary(),
+			'token' => $token,
+		);
 	}
 
 	/**

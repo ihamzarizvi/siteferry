@@ -45,7 +45,7 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 
 * **Move a site** straight from one server to another with a one-time key, encrypted end to end.
 * **Change domain:** addresses are replaced everywhere, serialized data included.
-* **Staging:** a private copy of the site in a subfolder, to test changes safely.
+* **Staging:** a private copy of the site in a subfolder, to test changes safely, and bring them to the live site.
 * **Health check:** after a move or restore, finds old addresses, http links on https sites, permalink, email and cache problems, with one-click fixes.
 * **Multisite:** back up whole networks, take one site out, or add a site to a network.
 * **.wpress files:** imports and makes backups in the All-in-One WP Migration format.
@@ -130,7 +130,7 @@ Yes. Choose the .wpress file under **Restore from a file** and restore it like a
 
 = How do I make a staging site? =
 
-Open **Staging (test copy)** on the **Tools** tab, choose a subfolder name and click **Create the staging copy**. The copy has its own database tables, a STAGING badge, is hidden from search engines and holds back email. Delete it from the same place when you are done.
+Open **Staging (test copy)** on the **Tools** tab, choose a subfolder name and click **Create the staging copy**. The copy has its own database tables, a STAGING badge, is hidden from search engines and holds back email. Click **See what changed** to bring your changes to the live site: SiteFerry shows them first, keeps the live site's orders, comments and form entries, and makes a backup. Delete the copy from the same place when you are done.
 
 = Can I use WP-CLI? =
 

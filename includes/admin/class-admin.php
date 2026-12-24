@@ -505,11 +505,12 @@ final class Admin {
 					<div class="sf-dest-body">
 						<p class="sf-drawer-note"><?php esc_html_e( 'A private copy of this site in a subfolder, to try updates, plugins or design changes without touching the live site. It has its own database tables, is hidden from search engines and holds back outgoing email.', 'siteferry' ); ?></p>
 						<div id="siteferry-staging-current" class="sf-staging-current" hidden></div>
+						<div id="siteferry-staging-changes" class="sf-staging-changes" hidden></div>
 						<form id="siteferry-staging-form" class="sf-staging-form" novalidate hidden>
 							<ol class="sf-steps">
 								<li><?php esc_html_e( 'SiteFerry copies WordPress\'s files and this site\'s database tables into the subfolder below (the same things a backup leaves out stay out).', 'siteferry' ); ?></li>
 								<li><?php esc_html_e( 'The copy gets its own address, a STAGING badge, and its own copy of your users: sign in there with the same name and password.', 'siteferry' ); ?></li>
-								<li><?php esc_html_e( 'Delete it here when you are done. What you change in the copy stays in the copy: make the changes you want to keep on the live site too.', 'siteferry' ); ?></li>
+								<li><?php esc_html_e( 'When you are happy with the copy, bring its changes to the live site from here. Delete the copy when you are done.', 'siteferry' ); ?></li>
 							</ol>
 							<p class="sf-field">
 								<label for="siteferry-staging-folder"><?php esc_html_e( 'Subfolder', 'siteferry' ); ?></label>

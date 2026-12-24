@@ -82,6 +82,7 @@ final class Delete_Step implements Step {
 		$current = Staging::record();
 		if ( null !== $current && $current['id'] === $record['id'] ) {
 			delete_option( Staging::OPTION );
+			Push::forget( $record );
 		}
 		$job->log( 'info', sprintf( 'Staging copy deleted: %d tables, %d files.', (int) $state['tables'], (int) $state['files'] ) );
 		$job->set_result( array( 'deleted' => $record['url'] ) );

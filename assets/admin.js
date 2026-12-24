@@ -23,6 +23,8 @@
 		'staging-delete': __( 'Deleting the staging copy', 'siteferry' ),
 		checklist: __( 'Updating addresses from the checklist', 'siteferry' ),
 		reset: __( 'A site reset', 'siteferry' ),
+		'staging-compare': __( 'Comparing with the staging copy', 'siteferry' ),
+		'staging-push': __( 'Bringing the staging copy live', 'siteferry' ),
 		domain: __( 'Changing the address', 'siteferry' ),
 	};
 	const JOB_TYPES = {
@@ -35,6 +37,8 @@
 		'staging-delete': __( 'Delete staging copy', 'siteferry' ),
 		checklist: __( 'Update addresses (checklist)', 'siteferry' ),
 		reset: __( 'Site reset', 'siteferry' ),
+		'staging-compare': __( 'Compare with staging copy', 'siteferry' ),
+		'staging-push': __( 'Staging copy to live', 'siteferry' ),
 		domain: __( 'Change of address', 'siteferry' ),
 	};
 	const JOB_STATES = {
@@ -70,6 +74,12 @@
 		'check.verify': __( 'Verify', 'siteferry' ),
 		'staging.files': __( 'Files', 'siteferry' ),
 		'staging.tables': __( 'Tables', 'siteferry' ),
+		'staging.base': __( 'Take note', 'siteferry' ),
+		'staging.seal': __( 'Take note', 'siteferry' ),
+		'push.compare': __( 'Compare', 'siteferry' ),
+		'push.backup': __( 'Backup', 'siteferry' ),
+		'push.files': __( 'Copy files', 'siteferry' ),
+		'push.apply': __( 'Go live', 'siteferry' ),
 		'staging.fix': __( 'Addresses', 'siteferry' ),
 		'staging.finish': __( 'Finish', 'siteferry' ),
 		'staging.delete': __( 'Delete', 'siteferry' ),
@@ -7638,7 +7648,7 @@
 				const moving = job.type === 'export' && job.step && ( job.step.names || [] ).indexOf( 'move.send' ) !== -1;
 				// A restore whose rollback could not put everything back: what is not back, and Try again.
 				const unfinished =
-					( job.type === 'import' || job.type === 'reset' ) && job.status === 'failed' && job.result && job.result.rollback_errors
+					( job.type === 'import' || job.type === 'reset' || job.type === 'staging-push' ) && job.status === 'failed' && job.result && job.result.rollback_errors
 						? el(
 								'div',
 								{ class: 'sf-job-left' },
@@ -8038,6 +8048,7 @@
 		const blocked = $( 'siteferry-staging-blocked' );
 		$( 'siteferry-staging-base' ).textContent = info.home + '/';
 		blocked.hidden = true;
+		$( 'siteferry-staging-changes' ).hidden = true;
 		if ( record ) {
 			form.hidden = true;
 			const states = {
@@ -8065,6 +8076,15 @@
 					] )
 				);
 				parts.push( el( 'p', { class: 'description', text: __( 'Sign in there with the same user name and password as here. Outgoing email is held back; the STAGING badge in its admin bar can turn it on.', 'siteferry' ) } ) );
+				parts.push( el( 'h3', { class: 'sf-sub', text: __( 'Bring changes to the live site', 'siteferry' ) } ) );
+				parts.push(
+					info.push
+						? el( 'p', { class: 'description', text: info.push } )
+						: el( 'div', {}, [
+								el( 'p', { text: __( 'SiteFerry finds what you changed in the copy and shows it first. Orders, comments and form entries on this site always stay.', 'siteferry' ) } ),
+								el( 'p', { class: 'sf-actions' }, [ button( __( 'See what changed', 'siteferry' ), compareStaging, 'button' ) ] ),
+						  ] )
+				);
 			} else if ( record.status === 'failed' ) {
 				parts.push( el( 'p', { text: __( 'Making this copy did not finish. Delete it, then make a new one.', 'siteferry' ) } ) );
 			}
@@ -8078,7 +8098,6 @@
 				);
 			}
 			parts.push( el( 'p', { class: 'sf-actions' }, [ el( 'button', { type: 'button', class: 'button-link button-link-delete', text: __( 'Delete the staging copy', 'siteferry' ), onclick: () => deleteStaging( record ) } ) ] ) );
-			parts.push( el( 'p', { class: 'description', text: __( 'Later: copying changes from the copy back to the live site.', 'siteferry' ) } ) );
 			current.replaceChildren( ...parts );
 			current.hidden = false;
 			return;
@@ -8148,6 +8167,207 @@
 				notice( deleting ? __( 'The staging copy was deleted.', 'siteferry' ) : __( 'The staging copy is ready.', 'siteferry' ), 'success' );
 			} else {
 				view.finish( false, __( 'Stopped', 'siteferry' ), [ el( 'p', { text: job.error || job.status } ) ] );
+			}
+		} catch ( error ) {
+			view.finish( false, __( 'Stopped', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
+		} finally {
+			stagingBusy = false;
+			await loadStaging();
+		}
+	}
+
+	/** Looks for what changed in the copy (nothing on this site changes), then shows it. */
+	async function compareStaging( event ) {
+		const trigger = event.currentTarget;
+		trigger.disabled = true;
+		stagingResult( null, [] );
+		try {
+			const started = await api( 'POST', 'staging/compare' );
+			store.set( JOB_KEY, { id: started.job.id, type: started.job.type, token: started.token } );
+			await runCompare( started.job.id, started.token );
+		} catch ( error ) {
+			trigger.disabled = false;
+			stagingResult( false, [ el( 'p', { text: error.message } ) ] );
+		}
+	}
+
+	async function runCompare( id, token ) {
+		stagingBusy = true;
+		$( 'siteferry-staging-current' ).hidden = true;
+		const view = progressView( 'siteferry-staging-progress', [ __( 'Staging copy', 'siteferry' ), __( 'This site', 'siteferry' ) ] );
+		view.start( __( 'Looking for changes...', 'siteferry' ) );
+		let found = null;
+		try {
+			const job = await driveJob( id, token, progressHandler( view ), view );
+			store.remove( JOB_KEY );
+			if ( job.status === 'done' ) {
+				found = job.result.push;
+				$( 'siteferry-staging-progress' ).hidden = true;
+			} else {
+				view.finish( false, __( 'Stopped', 'siteferry' ), [ el( 'p', { text: job.error || job.status } ) ] );
+			}
+		} catch ( error ) {
+			view.finish( false, __( 'Stopped', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
+		} finally {
+			stagingBusy = false;
+			await loadStaging();
+			if ( found ) {
+				renderChanges( found );
+			}
+		}
+	}
+
+	/** What a push would do, by name, with the choices. */
+	function renderChanges( found ) {
+		const box = $( 'siteferry-staging-changes' );
+		const sum = ( list ) => list.reduce( ( a, b ) => a + b, 0 );
+		const kinds = { 1: __( 'new', 'siteferry' ), 2: __( 'changed', 'siteferry' ), 3: __( 'deleted', 'siteferry' ), added: __( 'new', 'siteferry' ), changed: __( 'changed', 'siteferry' ), deleted: __( 'deleted', 'siteferry' ) };
+		const tables = {
+			posts: __( 'Pages, posts and media', 'siteferry' ),
+			postmeta: __( 'Details of pages and posts', 'siteferry' ),
+			options: __( 'Settings', 'siteferry' ),
+			terms: __( 'Categories, tags and menus', 'siteferry' ),
+			users: __( 'Users', 'siteferry' ),
+		};
+		const counts = ( [ added, changed, deleted ] ) =>
+			[
+				added && sprintf( /* translators: %s: a number */ __( '%s new', 'siteferry' ), added.toLocaleString() ),
+				changed && sprintf( /* translators: %s: a number */ __( '%s changed', 'siteferry' ), changed.toLocaleString() ),
+				deleted && sprintf( /* translators: %s: a number */ __( '%s deleted', 'siteferry' ), deleted.toLocaleString() ),
+			]
+				.filter( Boolean )
+				.join( ', ' );
+		const types = { post: __( 'post', 'siteferry' ), page: __( 'page', 'siteferry' ), attachment: __( 'media', 'siteferry' ), nav_menu_item: __( 'menu item', 'siteferry' ) };
+		const named = ( entry ) => el( 'li', {}, [ el( 'span', { class: 'sf-change-name', text: entry.name || __( '(no title)', 'siteferry' ) } ), ' ', el( 'span', { class: 'sf-change-kind', text: entry.type ? ( types[ entry.type ] || entry.type ) + ', ' + kinds[ entry.kind ] : kinds[ entry.kind ] } ) ] );
+		const file = ( f ) => named( { name: f.item, type: '', kind: f.kind } );
+		const LIST = 25;
+		const more = ( total, shown ) => ( total > shown ? [ el( 'li', { class: 'sf-change-kind', text: sprintf( /* translators: %s: a number */ __( 'and %s more', 'siteferry' ), ( total - shown ).toLocaleString() ) } ) ] : [] );
+
+		const rows = found.tables.filter( ( t ) => sum( t.apply ) );
+		const plain = found.files.filter( ( f ) => ! f.conflict );
+		const bothRows = found.tables.filter( ( t ) => sum( t.conflict ) );
+		const bothFiles = found.files.filter( ( f ) => f.conflict );
+		const both = bothRows.length + bothFiles.length > 0;
+		const hasRows = rows.length + bothRows.length > 0 && ! found.stop.length;
+		const hasFiles = found.files.length > 0;
+
+		if ( ! hasRows && ! hasFiles ) {
+			box.replaceChildren(
+				...[ ...found.stop, ...found.notes ].map( ( text ) => el( 'p', { text } ) ),
+				...( found.stop.length ? [] : [ el( 'p', { text: __( 'The copy has no changes to bring over.', 'siteferry' ) } ) ] )
+			);
+			box.hidden = false;
+			return;
+		}
+
+		const part = ( name, label, on, total, body ) => {
+			const tick = el( 'input', { type: 'checkbox', name } );
+			tick.checked = on;
+			tick.disabled = ! on;
+			return el( 'div', { class: 'sf-change-part' }, [ el( 'label', { class: 'sf-change-head' }, [ tick, el( 'span', { class: 'sf-reset-name', text: label } ), el( 'span', { class: 'sf-reset-count', text: total } ) ] ), ...body ] );
+		};
+		const tableBody = rows.map( ( t ) =>
+			t.names.length
+				? el( 'details', { class: 'sf-more' }, [ el( 'summary', { text: ( tables[ t.table ] || t.table ) + ': ' + counts( t.apply ) } ), el( 'ul', { class: 'sf-change-list' }, [ ...t.names.map( named ), ...more( sum( t.apply ), t.names.length ) ] ) ] )
+				: el( 'p', { class: 'sf-change-line', text: ( tables[ t.table ] || sprintf( /* translators: %s: name of a database table */ __( 'Table %s', 'siteferry' ), t.table ) ) + ': ' + counts( t.apply ) } )
+		);
+		const tally = ( kind ) => plain.filter( ( f ) => f.kind === kind ).length;
+		const side = ( value, label, note, on ) => {
+			const radio = el( 'input', { type: 'radio', name: 'conflicts', value } );
+			radio.checked = on;
+			return el( 'label', { class: 'sf-choice' }, [ radio, el( 'span', { class: 'sf-choice-name', text: label } ), el( 'span', { class: 'sf-choice-note', text: note } ) ] );
+		};
+		const go = el( 'button', { type: 'submit', class: 'button button-primary', text: __( 'Back up, then bring them live', 'siteferry' ) } );
+		const why = el( 'span', { class: 'sf-reset-why', 'aria-live': 'polite' } );
+		const form = el( 'form', { class: 'sf-reset', novalidate: '' }, [
+			el( 'h3', { class: 'sf-sub', text: __( 'What you changed in the copy', 'siteferry' ) } ),
+			...[ ...found.stop, ...found.notes ].map( ( text ) => el( 'p', { text } ) ),
+			el( 'div', { class: 'sf-reset-parts' }, [
+				part( 'database', __( 'Pages, settings and other content', 'siteferry' ), hasRows, hasRows ? '' : __( 'none', 'siteferry' ), hasRows ? tableBody : [] ),
+				part(
+					'files',
+					__( 'Plugins, themes and uploads', 'siteferry' ),
+					hasFiles,
+					hasFiles ? counts( [ tally( 'added' ), tally( 'changed' ), tally( 'deleted' ) ] ) : __( 'none', 'siteferry' ),
+					plain.length ? [ el( 'ul', { class: 'sf-change-list' }, [ ...plain.slice( 0, LIST ).map( file ), ...more( plain.length, LIST ) ] ) ] : []
+				),
+			] ),
+			...( both
+				? [
+						el( 'h3', { class: 'sf-sub', text: __( 'Changed on this site too', 'siteferry' ) } ),
+						el( 'ul', { class: 'sf-change-list' }, [
+							...bothRows.flatMap( ( t ) => ( t.conflicts.length ? [ ...t.conflicts.map( named ), ...more( sum( t.conflict ), t.conflicts.length ) ] : [ el( 'li', { text: ( tables[ t.table ] || t.table ) + ': ' + counts( t.conflict ) } ) ] ) ),
+							...bothFiles.slice( 0, LIST ).map( file ),
+							...more( bothFiles.length, LIST ),
+						] ),
+						el( 'div', { class: 'sf-choices', role: 'radiogroup', 'aria-label': __( 'Changed on this site too', 'siteferry' ) }, [
+							side( 'live', __( 'Keep this site\'s version', 'siteferry' ), __( 'These stay as they are here.', 'siteferry' ), true ),
+							side( 'copy', __( 'Take the copy\'s version', 'siteferry' ), __( 'What was changed here since the copy was made is replaced.', 'siteferry' ), false ),
+						] ),
+				  ]
+				: [] ),
+			el( 'p', { class: 'sf-reset-safe', text: __( 'SiteFerry makes a full backup first. Visitors see a short maintenance notice while the changes go live. You can undo it with one click for 7 days.', 'siteferry' ) } ),
+			el( 'p', { class: 'sf-actions' }, [ go, why ] ),
+		] );
+		const picks = () => ( {
+			database: form.querySelector( '[name="database"]' ).checked,
+			files: form.querySelector( '[name="files"]' ).checked,
+			conflicts: ( form.querySelector( '[name="conflicts"]:checked' ) || { value: 'live' } ).value,
+		} );
+		const sync = () => {
+			const p = picks();
+			const wins = p.conflicts === 'copy';
+			const some = ( p.database && ( rows.length || ( wins && bothRows.length ) ) ) || ( p.files && ( plain.length || ( wins && bothFiles.length ) ) );
+			go.disabled = ! some;
+			why.textContent = some ? '' : p.database || p.files ? __( 'With these choices nothing changes on this site.', 'siteferry' ) : __( 'Tick what to bring over.', 'siteferry' );
+		};
+		form.addEventListener( 'change', sync );
+		form.addEventListener( 'submit', async ( event ) => {
+			event.preventDefault();
+			// eslint-disable-next-line no-alert
+			if ( go.disabled || ! window.confirm( sprintf( /* translators: %s: the site's address */ __( 'Bring these changes to the live site %s?', 'siteferry' ), cfg.home ) ) ) {
+				return;
+			}
+			go.disabled = true;
+			try {
+				const started = await api( 'POST', 'staging/push', { json: picks() } );
+				store.set( JOB_KEY, { id: started.job.id, type: started.job.type, token: started.token } );
+				await runPush( started.job.id, started.token );
+			} catch ( error ) {
+				sync();
+				stagingResult( false, [ el( 'p', { text: error.message } ) ] );
+			}
+		} );
+		sync();
+		box.replaceChildren( form );
+		box.hidden = false;
+	}
+
+	/** Runs a push to its end: compare again, backup (which can be cancelled), then the changes. */
+	async function runPush( id, token ) {
+		stagingBusy = true;
+		$( 'siteferry-staging-changes' ).hidden = true;
+		$( 'siteferry-staging-current' ).hidden = true;
+		const view = progressView( 'siteferry-staging-progress', [ __( 'Staging copy', 'siteferry' ), __( 'This site', 'siteferry' ) ] );
+		view.start( __( 'Bringing the changes live...', 'siteferry' ) );
+		try {
+			const job = await driveJob( id, token, progressHandler( view ), view );
+			store.remove( JOB_KEY );
+			if ( job.status === 'done' ) {
+				view.finish( true, __( 'The changes are live', 'siteferry' ), [
+					el( 'p', { text: __( 'Not what you wanted? "Undo" is at the top of the Backups tab for 7 days.', 'siteferry' ) } ),
+					el( 'p', { class: 'sf-actions' }, [
+						el( 'a', { class: 'button button-primary', href: cfg.home, target: '_blank', rel: 'noopener', text: __( 'View the site', 'siteferry' ) } ),
+						button( __( 'Reload this page', 'siteferry' ), () => window.location.reload(), 'button' ),
+					] ),
+				] );
+				renderUndo( ( await api( 'GET', 'status' ) ).undo );
+			} else {
+				const left = job.result && job.result.rollback_errors;
+				view.finish( false, __( 'Stopped', 'siteferry' ), [
+					el( 'p', { text: job.error || job.status } ),
+					el( 'p', { text: left ? __( 'Not everything could be put back. See History for what is left and "Try again".', 'siteferry' ) : __( 'This site is as it was.', 'siteferry' ) } ),
+				] );
 			}
 		} catch ( error ) {
 			view.finish( false, __( 'Stopped', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
@@ -8644,6 +8864,8 @@
 			wipe: [ __( 'Site wiped %s.', 'siteferry' ), __( 'Undo this wipe', 'siteferry' ) ],
 			/* translators: %s: when, such as today, 7:21 PM */
 			clean: [ __( 'Site cleaned up %s.', 'siteferry' ), __( 'Undo this clean-up', 'siteferry' ) ],
+			/* translators: %s: when, such as today, 7:21 PM */
+			push: [ __( 'Staging copy brought live %s.', 'siteferry' ), __( 'Undo it', 'siteferry' ) ],
 		};
 		/* translators: %s: when, such as today, 7:21 PM */
 		const [ happened, undoText ] = undo.kind === 'domain' ? [ '', __( 'Undo the change of address', 'siteferry' ) ] : kinds[ undo.kind ] || [ __( 'Restored %s.', 'siteferry' ), __( 'Undo this restore', 'siteferry' ) ];
@@ -8687,7 +8909,7 @@
 	/** Puts back the site as it was before the last restore, from the copy kept on this server. */
 	async function undoKept( undo, trigger ) {
 		const address = undo.kind === 'domain';
-		if ( ! window.confirm( address ? sprintf( /* translators: %s: the site's old address */ __( 'Undo the change of address? This site goes back to %s, and its content to how it was just before the change. Changes made since then are lost.', 'siteferry' ), undo.from ) : undo.kind ? __( 'Undo the reset? This site goes back to how it was just before it. Changes made since then are lost.', 'siteferry' ) : __( 'Undo the last restore? This site goes back to how it was just before it, files and database. Changes made since then are lost.', 'siteferry' ) ) ) {
+		if ( ! window.confirm( address ? sprintf( /* translators: %s: the site's old address */ __( 'Undo the change of address? This site goes back to %s, and its content to how it was just before the change. Changes made since then are lost.', 'siteferry' ), undo.from ) : undo.kind === 'push' ? __( 'Undo bringing the staging copy live? The changed parts of this site go back to how they were just before it. Orders, comments and edits that came into them since then are lost.', 'siteferry' ) : undo.kind ? __( 'Undo the reset? This site goes back to how it was just before it. Changes made since then are lost.', 'siteferry' ) : __( 'Undo the last restore? This site goes back to how it was just before it, files and database. Changes made since then are lost.', 'siteferry' ) ) ) {
 			return;
 		}
 		const box = $( 'siteferry-undo' );
@@ -8700,7 +8922,7 @@
 			const left = done.left || [];
 			box.replaceChildren(
 				el( 'p', {}, [
-					el( 'strong', { text: address ? __( 'The old address is back.', 'siteferry' ) : undo.kind ? __( 'Reset undone.', 'siteferry' ) : __( 'Restore undone.', 'siteferry' ) } ),
+					el( 'strong', { text: address ? __( 'The old address is back.', 'siteferry' ) : undo.kind === 'push' ? __( 'The changes from the staging copy are undone.', 'siteferry' ) : undo.kind ? __( 'Reset undone.', 'siteferry' ) : __( 'Restore undone.', 'siteferry' ) } ),
 					' ' + __( 'This site is as it was just before it. You may need to log in again.', 'siteferry' ),
 				] ),
 				...( left.length
@@ -8734,7 +8956,7 @@
 			source: cfg.home,
 			time: undo.time,
 			/* translators: name of the safety backup; used inside sentences such as Restore this site to “the site before the last restore” */
-			title: undo.kind ? __( 'the site before the reset', 'siteferry' ) : __( 'the site before the last restore', 'siteferry' ),
+			title: undo.kind === 'push' ? __( 'the site before the staging copy went live', 'siteferry' ) : undo.kind ? __( 'the site before the reset', 'siteferry' ) : __( 'the site before the last restore', 'siteferry' ),
 			size: 0,
 		} );
 	}
@@ -8810,6 +9032,10 @@
 			} else if ( active.type === 'staging' || active.type === 'staging-delete' ) {
 				toggleDrawer( 'staging', true );
 				await runStaging( active.id, token, active.type === 'staging-delete' );
+			} else if ( active.type === 'staging-compare' || active.type === 'staging-push' ) {
+				stagingBusy = true; // Opening the tool shows this job.
+				toggleDrawer( 'staging', true );
+				await ( active.type === 'staging-push' ? runPush : runCompare )( active.id, token );
 			} else if ( active.type === 'reset' ) {
 				resetBusy = true; // Opening the tool shows this job, not the form.
 				toggleDrawer( 'reset', true );
