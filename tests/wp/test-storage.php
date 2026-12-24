@@ -44,6 +44,17 @@ set_error_handler(
 	}
 );
 
+// Jobs started here would also go on by themselves (Jobs\Background): the site's own requests are
+// stopped, so that each slice is the one this test asks for.
+add_filter(
+	'pre_http_request',
+	static function ( $answer, array $args, string $url ) {
+		return false !== strpos( $url, 'siteferry/v1/jobs/' ) ? new WP_Error( 'test', 'Not in this test.' ) : $answer;
+	},
+	10,
+	3
+);
+
 $sf_kind = (string) getenv( 'SITEFERRY_TEST_STORAGE' );
 
 // What differs between the storages: settings, messages, and how to look at the fake's files.
@@ -134,6 +145,48 @@ if ( 's3' === $sf_kind ) {
 		},
 		'faults_used' => static function () use ( $sf_dir ): bool {
 			return array() === json_decode( (string) file_get_contents( $sf_dir . '/faults.json' ), true );
+		},
+	);
+} elseif ( 'webdav' === $sf_kind ) {
+	$sf_dir = (string) getenv( 'SITEFERRY_FAKE_WEBDAV_DIR' );
+	if ( ! is_file( $sf_dir . '/config.json' ) ) {
+		echo "Start the fake WebDAV server first (tests\\wp-storage-check.ps1 does that).\n";
+		exit( 1 );
+	}
+	$sf_config = json_decode( (string) file_get_contents( $sf_dir . '/config.json' ), true );
+	$sf_folder = $sf_dir . '/data/files/wp-test';
+	$sf_b      = array(
+		'id'          => 'webdav',
+		'where'       => 'http://127.0.0.1:' . $sf_config['port'],
+		'input'       => array(
+			'url'      => 'http://127.0.0.1:' . $sf_config['port'] . '/remote.php/dav/files/tester',
+			'username' => $sf_config['user'],
+			'password' => $sf_config['pass'],
+			'folder'   => 'wp-test',
+		),
+		'secret'      => 'password',
+		'invalid'     => array( 'url' => 'ftp://x' ),
+		'kept'        => array( 'username', 'tester' ),
+		'test_lines'  => 5,
+		'wrong_says'  => array( 'refused the user name or password' ),
+		'hash'        => static function ( string $name ) use ( $sf_folder ) {
+			clearstatcache();
+			return is_file( $sf_folder . '/' . $name ) ? hash_file( 'sha256', $sf_folder . '/' . $name ) : null;
+		},
+		'blob'        => static function ( string $name ) use ( $sf_folder ) {
+			return is_file( $sf_folder . '/' . $name ) ? $sf_folder . '/' . $name : null;
+		},
+		'names'       => static function () use ( $sf_folder ): array {
+			return is_dir( $sf_folder ) ? array_values( array_diff( scandir( $sf_folder ), array( '.', '..' ) ) ) : array();
+		},
+		'pending'     => static function () use ( $sf_dir ): int {
+			return count( (array) glob( $sf_dir . '/data/uploads/*' ) );
+		},
+		'fault'       => static function () use ( $sf_dir ) {
+			file_put_contents( $sf_dir . '/faults.json', '[503,503]' );
+		},
+		'faults_used' => static function () use ( $sf_dir ): bool {
+			return '[]' === (string) file_get_contents( $sf_dir . '/faults.json' );
 		},
 	);
 } elseif ( 'gdrive' === $sf_kind || 'gdrive-relay' === $sf_kind ) {

@@ -465,6 +465,7 @@ final class Admin {
 					self::render_destination( 'gdrive', 'dashicons-google', __( 'Google Drive', 'siteferry' ), __( 'Sign in with your Google account', 'siteferry' ), array( self::class, 'render_gdrive' ) );
 					self::render_destination( 'dropbox', 'dashicons-cloud-saved', __( 'Dropbox', 'siteferry' ), __( 'Sign in with your Dropbox account', 'siteferry' ), array( self::class, 'render_dropbox' ) );
 					self::render_destination( 's3', 'dashicons-cloud', __( 'S3-compatible storage', 'siteferry' ), __( 'Amazon S3, Backblaze B2, Wasabi, Cloudflare R2, DigitalOcean Spaces, MinIO', 'siteferry' ), array( self::class, 'render_s3' ) );
+					self::render_destination( 'webdav', 'dashicons-admin-site-alt', __( 'WebDAV', 'siteferry' ), __( 'Nextcloud, ownCloud, Synology and other servers', 'siteferry' ), array( self::class, 'render_webdav' ) );
 					self::render_destination( 'ftp', 'dashicons-networking', __( 'FTP server', 'siteferry' ), __( 'FTPS (encrypted) or plain FTP', 'siteferry' ), array( self::class, 'render_ftp' ) );
 					?>
 				</div>
@@ -741,7 +742,7 @@ final class Admin {
 					</div>
 					<p class="sf-delete-after" id="siteferry-delete-after" hidden><label><input type="checkbox" name="delete_after_send"> <?php esc_html_e( 'Then delete the copy on this server', 'siteferry' ); ?></label></p>
 					<p class="description" id="siteferry-no-storage" hidden>
-						<?php esc_html_e( 'To send backups to S3, an FTP server, Google Drive or Dropbox, set one up first.', 'siteferry' ); ?>
+						<?php esc_html_e( 'To send backups to Google Drive, Dropbox, S3, WebDAV or an FTP server, set one up first.', 'siteferry' ); ?>
 						<a href="#storage" data-goto="storage"><?php esc_html_e( 'Set up storage', 'siteferry' ); ?></a>
 					</p>
 					<p class="sf-download-ready"><label><input type="checkbox" id="siteferry-download-ready"> <?php esc_html_e( 'Also download it to my computer when it is ready', 'siteferry' ); ?></label></p>
@@ -845,9 +846,18 @@ final class Admin {
 						<p class="sf-field">
 							<label for="siteferry-schedule-frequency"><?php esc_html_e( 'How often', 'siteferry' ); ?></label>
 							<select id="siteferry-schedule-frequency" name="frequency">
+								<option value="hourly"><?php esc_html_e( 'Every few hours', 'siteferry' ); ?></option>
 								<option value="daily"><?php esc_html_e( 'Every day', 'siteferry' ); ?></option>
 								<option value="weekly"><?php esc_html_e( 'Every week', 'siteferry' ); ?></option>
 								<option value="monthly"><?php esc_html_e( 'Every month', 'siteferry' ); ?></option>
+							</select>
+						</p>
+						<p class="sf-field" data-when="hourly">
+							<label for="siteferry-schedule-hours"><?php esc_html_e( 'Every', 'siteferry' ); ?></label>
+							<select id="siteferry-schedule-hours" name="every_hours">
+								<?php foreach ( \SiteFerry\Schedule\Schedule::EVERY_HOURS as $hours ) : ?>
+									<option value="<?php echo esc_attr( (string) $hours ); ?>"><?php echo esc_html( sprintf( /* translators: %d: a number */ _n( '%d hour', '%d hours', $hours, 'siteferry' ), $hours ) ); ?></option>
+								<?php endforeach; ?>
 							</select>
 						</p>
 						<p class="sf-field" data-when="weekly">
@@ -867,11 +877,12 @@ final class Admin {
 							</select>
 						</p>
 						<p class="sf-field">
-							<label for="siteferry-schedule-time"><?php esc_html_e( 'At', 'siteferry' ); ?></label>
+							<label for="siteferry-schedule-time" id="siteferry-schedule-time-label"><?php esc_html_e( 'At', 'siteferry' ); ?></label>
 							<input type="time" id="siteferry-schedule-time" name="time" step="60" value="03:00">
 						</p>
 					</div>
 					<p class="description" id="siteferry-schedule-zone"></p>
+					<p class="description" data-when="hourly"><?php esc_html_e( 'Good for shops and busy sites. On a big site, make a full backup only every 12 or 24 runs (under "Contents, password and messages"); the runs in between then hold only what changed.', 'siteferry' ); ?></p>
 					<p class="sf-caution" id="siteferry-schedule-cron-off" hidden><?php esc_html_e( 'WP-Cron is turned off on this site (DISABLE_WP_CRON). Scheduled backups only start if a server cron job runs wp-cron.php, or "wp cron event run --due-now", every few minutes.', 'siteferry' ); ?></p>
 				</section>
 
@@ -886,7 +897,7 @@ final class Admin {
 						</label>
 					</div>
 					<p class="description" id="siteferry-schedule-no-storage" hidden>
-						<?php esc_html_e( 'To send scheduled backups to Google Drive, Dropbox, S3 or an FTP server, set one up first.', 'siteferry' ); ?>
+						<?php esc_html_e( 'To send scheduled backups to Google Drive, Dropbox, S3, WebDAV or an FTP server, set one up first.', 'siteferry' ); ?>
 						<a href="#storage" data-goto="storage"><?php esc_html_e( 'Set up storage', 'siteferry' ); ?></a>
 					</p>
 					<div class="sf-meter" id="siteferry-schedule-meter" aria-live="polite" hidden></div>
@@ -901,7 +912,8 @@ final class Admin {
 							<span><?php esc_html_e( 'scheduled backups', 'siteferry' ); ?></span>
 						</p>
 						<p class="sf-keep-row">
-							<label><input type="radio" name="retain_mode" value="periods"> <?php esc_html_e( 'Keep one a day for', 'siteferry' ); ?></label>
+							<label><input type="radio" name="retain_mode" value="periods"> <span data-when="!hourly"><?php esc_html_e( 'Keep one a day for', 'siteferry' ); ?></span><span data-when="hourly"><?php esc_html_e( 'Keep one an hour for', 'siteferry' ); ?></span></label>
+							<span data-when="hourly"><input type="number" class="small-text" name="keep_hourly" min="0" max="168" step="1" value="24" aria-label="<?php esc_attr_e( 'Hours', 'siteferry' ); ?>"> <?php esc_html_e( 'hours, one a day for', 'siteferry' ); ?></span>
 							<input type="number" class="small-text" name="keep_daily" min="0" max="60" step="1" value="7" aria-label="<?php esc_attr_e( 'Days', 'siteferry' ); ?>">
 							<span><?php esc_html_e( 'days, one a week for', 'siteferry' ); ?></span>
 							<input type="number" class="small-text" name="keep_weekly" min="0" max="52" step="1" value="4" aria-label="<?php esc_attr_e( 'Weeks', 'siteferry' ); ?>">
@@ -919,7 +931,7 @@ final class Admin {
 			</div>
 
 			<details class="sf-card sf-fold">
-				<summary><span class="sf-card-title"><?php esc_html_e( 'Contents, password and email', 'siteferry' ); ?></span><span class="sf-fold-note"><?php esc_html_e( 'What is backed up, the file, full or changes only, and who hears about it', 'siteferry' ); ?></span></summary>
+				<summary><span class="sf-card-title"><?php esc_html_e( 'Contents, password and messages', 'siteferry' ); ?></span><span class="sf-fold-note"><?php esc_html_e( 'What is backed up, the file, full or changes only, and who hears about it', 'siteferry' ); ?></span></summary>
 				<div class="sf-fold-body">
 					<h4 class="sf-sub"><?php esc_html_e( 'What goes into the backup', 'siteferry' ); ?></h4>
 					<details class="sf-more sf-schedule-what">
@@ -1005,6 +1017,26 @@ final class Admin {
 							<input type="email" id="siteferry-schedule-email" name="email" maxlength="200" autocomplete="email">
 						</p>
 					</div>
+					<h4 class="sf-sub"><?php esc_html_e( 'Slack or Discord', 'siteferry' ); ?></h4>
+					<div class="sf-when">
+						<p class="sf-field">
+							<label for="siteferry-alert-on"><?php esc_html_e( 'Send a message', 'siteferry' ); ?></label>
+							<select id="siteferry-alert-on" name="alert_on">
+								<option value="failure"><?php esc_html_e( 'When a backup fails', 'siteferry' ); ?></option>
+								<option value="always"><?php esc_html_e( 'After every backup', 'siteferry' ); ?></option>
+							</select>
+						</p>
+						<p class="sf-field sf-field-grow">
+							<label for="siteferry-alert-url"><?php esc_html_e( 'Webhook address of the channel', 'siteferry' ); ?></label>
+							<input type="text" id="siteferry-alert-url" maxlength="400" autocomplete="off" spellcheck="false">
+						</p>
+					</div>
+					<p class="sf-actions sf-alert-actions">
+						<button type="button" class="button" id="siteferry-alert-test"><?php esc_html_e( 'Save and send a test', 'siteferry' ); ?></button>
+						<button type="button" class="button-link button-link-delete" id="siteferry-alert-remove" hidden><?php esc_html_e( 'Remove', 'siteferry' ); ?></button>
+						<span id="siteferry-alert-result" role="status"></span>
+					</p>
+					<p class="description"><?php esc_html_e( 'In Slack: add the app "Incoming Webhooks" and choose a channel. In Discord: channel settings, Integrations, Webhooks. Copy the address it gives you. SiteFerry sends the text of its emails there, straight from this site, and keeps the address encrypted.', 'siteferry' ); ?></p>
 				</div>
 			</details>
 
@@ -1354,7 +1386,46 @@ final class Admin {
 	}
 
 	/**
-	 * Prints the FTP settings form (submitted by script, like the S3 form).
+	 * Prints the WebDAV settings form (submitted by script, like the S3 form).
+	 */
+	private static function render_webdav(): void {
+		$fields = array(
+			'url'      => array( __( 'WebDAV address', 'siteferry' ), 'https://cloud.example.com/remote.php/dav/files/USERNAME', __( 'In Nextcloud: Files, then Files settings at the bottom left; copy the WebDAV address. Use https: over http the password and the backups travel unencrypted.', 'siteferry' ) ),
+			'username' => array( __( 'User name', 'siteferry' ), '', '' ),
+			'password' => array( __( 'Password', 'siteferry' ), '', __( 'Stored encrypted. It is never shown again.', 'siteferry' ) ),
+			'folder'   => array( __( 'Folder', 'siteferry' ), 'siteferry', __( 'Created if missing.', 'siteferry' ) ),
+		);
+		?>
+		<form id="siteferry-storage-webdav" class="siteferry-storage-form" data-destination="webdav" method="post" action="#" autocomplete="off">
+			<table class="form-table" role="presentation">
+				<?php foreach ( $fields as $name => list( $label, $example, $help ) ) : ?>
+					<tr>
+						<th scope="row"><label for="siteferry-webdav-<?php echo esc_attr( $name ); ?>"><?php echo esc_html( $label ); ?></label></th>
+						<td>
+							<input type="<?php echo 'password' === $name ? 'password' : 'text'; ?>" class="regular-text" id="siteferry-webdav-<?php echo esc_attr( $name ); ?>" name="<?php echo esc_attr( $name ); ?>" placeholder="<?php echo esc_attr( $example ); ?>" spellcheck="false" autocomplete="<?php echo 'password' === $name ? 'new-password' : 'off'; ?>">
+							<?php if ( '' !== $help ) : ?>
+								<p class="description"<?php echo 'password' === $name ? ' data-role="secret-note"' : ''; ?>><?php echo esc_html( $help ); ?></p>
+							<?php endif; ?>
+							<?php if ( 'password' === $name ) : ?>
+								<p class="description"><?php esc_html_e( 'Best make an app password for SiteFerry (in Nextcloud: Personal settings, Security). With two-step sign-in it is the only one that works.', 'siteferry' ); ?></p>
+							<?php endif; ?>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+			</table>
+			<?php self::render_split(); ?>
+			<p class="sf-form-actions">
+				<button type="submit" class="button button-primary"><?php esc_html_e( 'Save', 'siteferry' ); ?></button>
+				<button type="button" class="button" data-role="test"><?php esc_html_e( 'Test connection', 'siteferry' ); ?></button>
+				<button type="button" class="button-link button-link-delete" data-role="remove"><?php esc_html_e( 'Remove these settings', 'siteferry' ); ?></button>
+			</p>
+			<div class="sf-result" data-role="result" role="status" hidden></div>
+		</form>
+		<?php
+	}
+
+	/**
+	 * Prints the FTP settings form (submitted by script, as the S3 form).
 	 */
 	private static function render_ftp(): void {
 		$info = \SiteFerry\Storage\Ftp_Driver::info();

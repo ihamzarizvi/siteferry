@@ -332,7 +332,12 @@ final class Send_Step implements Step {
 				throw new Job_Exception( __( 'The backup to send is missing or empty.', 'siteferry' ), Job_Exception::STEP );
 			}
 			// A storage with a size limit gets the backup as numbered parts.
-			$pieces = Parts::pieces( $name, $size, Destinations::split( $destination ) );
+			$limit = Destinations::split( $destination );
+			if ( $driver instanceof Webdav_Driver ) {
+				$own   = $driver->piece_limit( $size );
+				$limit = $own > 0 && $limit > 0 ? min( $own, $limit ) : max( $own, $limit );
+			}
+			$pieces = Parts::pieces( $name, $size, $limit );
 			$state  = array(
 				'size'     => $size,
 				'offset'   => 0,

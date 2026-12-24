@@ -24,7 +24,7 @@ use SiteFerry\Storage\Destinations;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * One backup schedule: daily, weekly or monthly at a time of day in the site's time zone.
+ * One backup schedule: every few hours, daily, weekly or monthly at a time of day in the site's time zone.
  *
  * WP-Cron starts the backup (the event "siteferry_scheduled_backup", one at a time, each run
  * scheduling the next). Nobody has the admin page open then, so the job keeps itself going: the
@@ -70,8 +70,11 @@ final class Schedule {
 	/** Scheduled backups remembered for retention (the newest). */
 	const MAX_RUNS = 200;
 
-	const FREQUENCIES = array( 'daily', 'weekly', 'monthly' );
+	const FREQUENCIES = array( 'hourly', 'daily', 'weekly', 'monthly' );
 	const NOTIFY      = array( 'failure', 'always', 'never' );
+
+	/** Hours between backups that divide a day, so they come at the same times every day. */
+	const EVERY_HOURS = array( 1, 2, 3, 4, 6, 8, 12 );
 
 	/** Tag every scheduled backup gets. */
 	const TAG = 'scheduled';
@@ -83,6 +86,8 @@ final class Schedule {
 	const DEFAULTS = array(
 		'enabled'                  => false,
 		'frequency'                => 'daily',
+		// With "hourly": every this many hours, at times counted from "time" (since 0.52.0).
+		'every_hours'              => 6,
 		'time'                     => '03:00',
 		'weekday'                  => 1,
 		'monthday'                 => 1,
@@ -104,6 +109,7 @@ final class Schedule {
 		'retain'                   => 7,
 		// "newest": keep the newest "retain"; "periods": the newest of each of the last days, weeks, months.
 		'retain_mode'              => 'newest',
+		'keep_hourly'              => 24,
 		'keep_daily'               => 7,
 		'keep_weekly'              => 4,
 		'keep_monthly'             => 6,
@@ -111,6 +117,8 @@ final class Schedule {
 		'full_every'               => 1,
 		'notify'                   => 'failure',
 		'email'                    => '',
+		// Messages to a Slack or Discord channel (see Alerts), once its address is saved.
+		'alert_on'                 => 'failure',
 		// Independent of the schedule: a quick backup before updates (see Before_Updates).
 		'before_updates'           => false,
 		'update_retain'            => 3,
@@ -189,7 +197,16 @@ final class Schedule {
 			$out[ $key ] = $value;
 		}
 		if ( ! in_array( $out['frequency'], self::FREQUENCIES, true ) ) {
-			throw new Job_Exception( __( 'Choose how often to back up: every day, week or month.', 'siteferry' ), Job_Exception::STEP );
+			throw new Job_Exception( __( 'Choose how often to back up: every few hours, every day, week or month.', 'siteferry' ), Job_Exception::STEP );
+		}
+		if ( ! in_array( $out['every_hours'], self::EVERY_HOURS, true ) ) {
+			throw new Job_Exception( __( 'Back up every 1, 2, 3, 4, 6, 8 or 12 hours.', 'siteferry' ), Job_Exception::STEP );
+		}
+		if ( $out['keep_hourly'] < 0 || $out['keep_hourly'] > 168 ) {
+			throw new Job_Exception( __( 'Keep a backup an hour for 0 to 168 hours.', 'siteferry' ), Job_Exception::STEP );
+		}
+		if ( ! in_array( $out['alert_on'], array( 'failure', 'always' ), true ) ) {
+			throw new Job_Exception( __( 'Choose when to send a message to the channel.', 'siteferry' ), Job_Exception::STEP );
 		}
 		if ( ! preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $out['time'] ) ) {
 			throw new Job_Exception( __( 'Enter the time as hours and minutes, for example 03:00.', 'siteferry' ), Job_Exception::STEP );
@@ -365,6 +382,23 @@ final class Schedule {
 			}
 			return $at->getTimestamp();
 		}
+		if ( 'hourly' === $settings['frequency'] ) {
+			$every = (int) $settings['every_hours'];
+			$times = array();
+			// Today's times and tomorrow's; the earliest one after now (a clock change can shift one).
+			for ( $h = $hour % $every; $h < 24; $h += $every ) {
+				$times[] = $today->setTime( $h, $minute )->getTimestamp();
+				$times[] = $today->modify( '+1 day' )->setTime( $h, $minute )->getTimestamp();
+			}
+			return min(
+				array_filter(
+					$times,
+					static function ( int $time ) use ( $now ): bool {
+						return $time > $now;
+					}
+				)
+			);
+		}
 		$at = $today->setTime( $hour, $minute );
 		if ( 'weekly' === $settings['frequency'] ) {
 			$days = ( (int) $settings['weekday'] - (int) $at->format( 'w' ) + 7 ) % 7;
@@ -429,12 +463,18 @@ final class Schedule {
 		}
 		$active = Job::active( Storage::jobs_dir() );
 		if ( null !== $active ) {
-			if ( $retry < self::MAX_RETRIES ) {
+			// Backups every few hours do not pile up: the next regular one takes over from the retries.
+			$takes_over = 'hourly' === $settings['frequency'] && self::next_run( $settings, time(), wp_timezone() ) <= time() + self::RETRY_DELAY + 60;
+			if ( $retry < self::MAX_RETRIES && ! $takes_over ) {
 				wp_schedule_single_event( time() + self::RETRY_DELAY, self::HOOK_START, array( $retry + 1 ) );
 				return;
 			}
-			self::record_outcome( '', 'skipped', 'Skipped: another backup, restore or transfer was running for two hours.', array() );
-			self::notify( 'failed', array( 'error' => 'The scheduled backup was skipped because another backup, restore or transfer was running for two hours.' ) );
+			$before = self::state()['last'];
+			$busy   = $takes_over ? 'another backup, restore or transfer was still running.' : 'another backup, restore or transfer was running for two hours.';
+			self::record_outcome( '', 'skipped', 'Skipped: ' . $busy, array() );
+			if ( ! $takes_over || ( is_array( $before ) && 'skipped' === $before['status'] ) ) { // One missed hour is no reason to write.
+				self::notify( 'failed', array( 'error' => 'The scheduled backup was skipped because ' . $busy ) );
+			}
 			return;
 		}
 		try {
@@ -718,7 +758,7 @@ final class Schedule {
 	 */
 	public static function retention_preview( array $input ): array {
 		$saved    = self::settings();
-		$settings = self::normalize( array_intersect_key( $input, array_flip( array( 'retain_mode', 'retain', 'keep_daily', 'keep_weekly', 'keep_monthly' ) ) ) + $saved, self::targets_of( $saved ) ); // Only the keep values are checked here.
+		$settings = self::normalize( array_intersect_key( $input, array_flip( array( 'retain_mode', 'retain', 'frequency', 'keep_hourly', 'keep_daily', 'keep_weekly', 'keep_monthly' ) ) ) + $saved, self::targets_of( $saved ) ); // Only the keep values are checked here.
 		$state    = self::state();
 		$next     = wp_next_scheduled( self::HOOK_START );
 		$when     = false === $next ? time() : (int) $next;
@@ -867,7 +907,8 @@ final class Schedule {
 	}
 
 	/**
-	 * Emails the outcome of a run, as the settings ask.
+	 * Emails the outcome of a run, and posts it to the Slack or Discord channel, as the settings ask.
+	 * With backups every few hours, a failure that goes on is reported once a day.
 	 *
 	 * @param string $outcome "done" or "failed".
 	 * @param array  $details name, size, where, deleted (names), problems, warnings, seconds, error.
@@ -875,14 +916,24 @@ final class Schedule {
 	 */
 	public static function notify( string $outcome, array $details ): bool {
 		$settings = self::settings();
-		if ( 'never' === $settings['notify'] || ( 'done' === $outcome && 'always' !== $settings['notify'] ) ) {
+		$mail     = 'always' === $settings['notify'] || ( 'failed' === $outcome && 'never' !== $settings['notify'] );
+		$post     = 'always' === $settings['alert_on'] || 'failed' === $outcome;
+		$state    = self::state();
+		if ( 'failed' === $outcome && 'hourly' === $settings['frequency'] ) {
+			if ( time() - (int) $state['told'] < DAY_IN_SECONDS ) {
+				return false;
+			}
+			$state['told'] = time();
+			self::save_state( $state );
+		} elseif ( 'done' === $outcome && 0 !== (int) $state['told'] ) {
+			$state['told'] = 0; // It works again: the next failure is news.
+			self::save_state( $state );
+		}
+		if ( ! $mail && ( ! $post || null === Alerts::active() ) ) {
 			return false;
 		}
 		$to   = '' !== $settings['email'] ? $settings['email'] : (string) get_option( 'admin_email' );
 		$site = (string) wp_parse_url( home_url(), PHP_URL_HOST );
-		if ( '' === $to ) {
-			return false;
-		}
 		$lines = array();
 		if ( 'done' === $outcome ) {
 			/* translators: %s: site address */
@@ -919,7 +970,10 @@ final class Schedule {
 		}
 		$lines[] = '';
 		$lines[] = 'SiteFerry: ' . admin_url( 'admin.php?page=siteferry' );
-		return (bool) wp_mail( $to, $subject, implode( "\n", $lines ) );
+		if ( $post ) {
+			Alerts::send( $subject, implode( "\n", $lines ) );
+		}
+		return $mail && '' !== $to && wp_mail( $to, $subject, implode( "\n", $lines ) );
 	}
 
 	// ------------------------------------------------------------------ overview
@@ -952,6 +1006,8 @@ final class Schedule {
 			'kept'           => count( $state['runs'] ),
 			'timezone'       => wp_timezone_string(),
 			'admin_email'    => (string) get_option( 'admin_email' ),
+			// "slack" or "discord" when a channel's address is saved; the address itself stays here.
+			'alerts'         => Alerts::active(),
 			'cron_disabled'  => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
 			'scheduled_runs' => array_values( array_column( $state['runs'], 'name' ) ),
 			'last_update'    => $state['last_update'],
@@ -1041,6 +1097,7 @@ final class Schedule {
 			'current'     => null,
 			'runs'        => array(),
 			'last_start'  => 0,
+			'told'        => 0,
 			'update_runs' => array(),
 			'last_update' => null,
 		);

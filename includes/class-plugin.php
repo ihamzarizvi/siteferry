@@ -36,6 +36,7 @@ final class Plugin {
 		Security\Caps::register();
 		if ( is_admin() ) {
 			Admin\Admin::init();
+			Admin\Status::register();
 		}
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			Cli\Command::register();

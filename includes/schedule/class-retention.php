@@ -33,7 +33,7 @@ final class Retention {
 	 * @param int           $now      Now (Unix seconds).
 	 * @param \DateTimeZone $zone     The site's time zone.
 	 * @return array{keep:array<string,string[]>,expired:array,held:string[]} keep: name => reasons
-	 *         (newest, day, week, month, base); expired: runs to delete, oldest first; held: full
+	 *         (newest, hour, day, week, month, base); expired: runs to delete, oldest first; held: full
 	 *         backups kept only because changes-only backups need them.
 	 */
 	public static function select( array $runs, array $settings, int $now, \DateTimeZone $zone ): array {
@@ -41,7 +41,9 @@ final class Retention {
 		$keep = array();
 		$mode = isset( $settings['retain_mode'] ) ? (string) $settings['retain_mode'] : self::NEWEST;
 		if ( self::PERIODS === $mode ) {
+			$hours   = isset( $settings['frequency'] ) && 'hourly' === $settings['frequency'] ? max( 0, (int) ( $settings['keep_hourly'] ?? 0 ) ) : 0;
 			$periods = array(
+				'hour'  => array( $hours, 'Y-m-d H P', 'hours' ), // Only for backups made every few hours.
 				'day'   => array( max( 0, (int) $settings['keep_daily'] ), 'Y-m-d', 'days' ),
 				'week'  => array( max( 0, (int) $settings['keep_weekly'] ), 'o-\WW', 'weeks' ),
 				'month' => array( max( 0, (int) $settings['keep_monthly'] ), 'Y-m', 'months' ),

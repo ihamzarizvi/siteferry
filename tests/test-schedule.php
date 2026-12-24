@@ -68,7 +68,7 @@ Sf_Test::run(
 		Sf_Test::same( 'ops@example.com', $set['email'] );
 
 		$bad = array(
-			array( 'frequency' => 'hourly' ),
+			array( 'frequency' => 'sometimes' ),
 			array( 'time' => '24:00' ),
 			array( 'time' => '3:00' ),
 			array( 'time' => '03:00:00' ),
@@ -299,6 +299,51 @@ Sf_Test::run(
 		// A theme switch with nothing changing makes no backup and returns the value untouched.
 		Sf_Test::same( 'same', $bu::on_theme_switch( 'same', 'same' ) );
 		Sf_Test::same( array( 'x' ), $bu::on_theme_switch( array( 'x' ), 'y' ), 'not a theme name:' );
+	}
+);
+
+Sf_Test::run(
+	'every few hours: the same times every day, also when the clocks change',
+	static function () {
+		$s = sf_sched( array( 'frequency' => 'hourly', 'every_hours' => 6, 'time' => '03:30' ) );
+		foreach ( array( '2026-06-10 00:00' => '2026-06-10 03:30 Wed', '2026-06-10 03:30' => '2026-06-10 09:30 Wed', '2026-06-10 21:30' => '2026-06-11 03:30 Thu', '2026-12-31 23:59' => '2027-01-01 03:30 Fri' ) as $now => $next ) {
+			Sf_Test::same( $next, sf_show( Schedule::next_run( $s, sf_at( $now, 'Europe/Berlin' ), new DateTimeZone( 'Europe/Berlin' ) ), 'Europe/Berlin' ) );
+		}
+		$s['every_hours'] = 1;
+		$zone             = new DateTimeZone( 'Europe/Berlin' );
+		foreach ( array( '2026-03-29 00:00', '2026-10-25 00:00' ) as $day ) { // 23 and 25 hours long.
+			$at = sf_at( $day, 'Europe/Berlin' );
+			for ( $i = 0; $i < 30; $i++ ) {
+				$next = Schedule::next_run( $s, $at, $zone );
+				Sf_Test::ok( $next > $at && $next - $at <= 7200, $day . ' step ' . $i . ': ' . ( $next - $at ) );
+				$at = $next;
+			}
+		}
+		foreach ( array( array( 'every_hours' => 5 ), array( 'keep_hourly' => 200 ), array( 'alert_on' => 'x' ) ) as $bad ) {
+			try {
+				sf_sched( $bad );
+				Sf_Test::ok( false, 'not refused' );
+			} catch ( Job_Exception $e ) {
+				Sf_Test::ok( true, '' );
+			}
+		}
+	}
+);
+
+Sf_Test::run(
+	'keeping one an hour applies only to backups made every few hours',
+	static function () {
+		$now  = sf_at( '2026-06-10 12:05', 'UTC' );
+		$runs = array();
+		for ( $i = 0; $i < 48; $i++ ) {
+			$runs[] = array( 'name' => 'r' . $i, 'time' => $now - $i * 1800 );
+		}
+		$s    = sf_sched( array( 'frequency' => 'hourly', 'every_hours' => 1, 'retain_mode' => 'periods', 'keep_hourly' => 5, 'keep_daily' => 1, 'keep_weekly' => 0, 'keep_monthly' => 0 ) );
+		$kept = SiteFerry\Schedule\Retention::select( $runs, $s, $now, new DateTimeZone( 'UTC' ) )['keep'];
+		Sf_Test::same( array( 'r0', 'r1', 'r3', 'r5', 'r7' ), array_keys( $kept ) );
+		Sf_Test::same( array( 'hour', 'day' ), $kept['r0'] );
+		$s['frequency'] = 'daily';
+		Sf_Test::same( array( 'r0' ), array_keys( SiteFerry\Schedule\Retention::select( $runs, $s, $now, new DateTimeZone( 'UTC' ) )['keep'] ) );
 	}
 );
 

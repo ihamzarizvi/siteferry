@@ -17,7 +17,8 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 = Back up =
 
 * **One click:** "Back up now" saves the database, plugins, themes and media as one file.
-* **On a schedule:** daily, weekly or monthly, at the time you choose, with old backups cleaned up for you.
+* **On a schedule:** every few hours, daily, weekly or monthly, at the time you choose, with old backups cleaned up for you.
+* **Told when it matters:** by email, or in a Slack or Discord channel, when a backup fails. The dashboard shows how your backups stand.
 * **Before updates:** a quick backup before WordPress, a plugin or a theme updates.
 * **Smaller backups:** leave out media, plugins, caches, spam or revisions, or back up only what changed since the last full backup.
 * **Password protection:** AES-256 encryption for backups that leave your server.
@@ -26,6 +27,7 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 
 * **Google Drive** and **Dropbox**, connected with one click.
 * **Amazon S3** and S3-compatible storage: Backblaze B2, Wasabi, Cloudflare R2, DigitalOcean Spaces, MinIO.
+* **WebDAV:** Nextcloud, ownCloud, a Synology or other NAS.
 * **FTP and FTPS** servers.
 * Send each scheduled backup to several places, and see at a glance how safe your copies are.
 
@@ -58,7 +60,7 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 
 1. In your dashboard, go to **Plugins → Add Plugin**, search for **SiteFerry** and click **Install Now**, then **Activate**.
 2. Open **SiteFerry** in the admin menu and click **Back up now**.
-3. To keep copies off your server, open the **Storage** tab and connect Google Drive, Dropbox, S3 or FTP.
+3. To keep copies off your server, open the **Storage** tab and connect Google Drive, Dropbox, S3, WebDAV or FTP.
 4. Open the **Automatic** tab to back up on a schedule.
 
 == Frequently Asked Questions ==
@@ -87,7 +89,7 @@ Yes. Make the key on the live site and paste it into SiteFerry on your local sit
 
 = How do I schedule automatic backups? =
 
-Open the **Automatic** tab, turn on **Back up automatically** and choose daily, weekly or monthly, the time, and where the backups go (this server, Google Drive, Dropbox, S3 or FTP). Set how many to keep, and SiteFerry deletes older scheduled backups for you. Nobody needs to be logged in for it to run.
+Open the **Automatic** tab, turn on **Back up automatically** and choose every few hours, daily, weekly or monthly, the time, and where the backups go (this server, Google Drive, Dropbox, S3, WebDAV or FTP). Set how many to keep, and SiteFerry deletes older scheduled backups for you. Nobody needs to be logged in for it to run.
 
 = How do I back up to Google Drive or Dropbox? =
 
@@ -147,6 +149,12 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 * **What is sent, and when:** when you save or test the settings, and when you (or a schedule you set) send, list, download, check or delete backups, SiteFerry sends requests signed with your access keys to that endpoint, and the backup files themselves when sending.
 * **Terms and privacy:** for Amazon S3, the [AWS service terms](https://aws.amazon.com/service-terms/) and [AWS privacy notice](https://aws.amazon.com/privacy/). For another provider, its own terms and privacy policy apply.
 
+= WebDAV servers =
+
+* **What and why:** a server of your choice that holds backup copies, such as Nextcloud, ownCloud or a NAS, used only if you add a WebDAV storage on the Storage tab.
+* **What is sent, and when:** when you save or test the settings, and when you (or a schedule you set) send, list, download, check or delete backups, SiteFerry signs in with the user name and password you entered and transfers the backup files.
+* **Terms and privacy:** the server is yours or your provider's; its owner's terms and privacy policy apply.
+
 = FTP and FTPS servers =
 
 * **What and why:** a file server of your choice that holds backup copies, used only if you add an FTP or FTPS storage on the Storage tab.
@@ -164,6 +172,12 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 * **What and why:** Dropbox's cloud storage for backup copies, used only if you connect Dropbox on the Storage tab.
 * **What is sent, and when:** when you connect, your browser signs in at Dropbox (www.dropbox.com) and this site exchanges the sign-in code for access tokens (api.dropboxapi.com). When you (or a schedule you set) send, list, download or delete backups, SiteFerry uses the Dropbox API (api.dropboxapi.com, content.dropboxapi.com) with access to its own app folder only.
 * **Terms and privacy:** Dropbox's [terms of service](https://www.dropbox.com/terms) and [privacy policy](https://www.dropbox.com/privacy).
+
+= Slack and Discord =
+
+* **What and why:** to tell you in a channel when a scheduled backup fails (or after every one, if you choose that) or a stored copy is damaged. Used only if you paste that channel's webhook address on the Automatic tab.
+* **What is sent, and when:** at those times, and when you save the address (a test message), this site sends the site's name and address and one or two sentences about the backup to hooks.slack.com or discord.com.
+* **Terms and privacy:** Slack's [terms](https://slack.com/terms-of-service/user) and [privacy policy](https://slack.com/trust/privacy/privacy-policy); Discord's [terms](https://discord.com/terms) and [privacy policy](https://discord.com/privacy).
 
 = Links you paste under "Import from a link" =
 

@@ -36,6 +36,7 @@ final class Destinations {
 		'gdrive'  => Gdrive_Driver::class,
 		'dropbox' => Dropbox_Driver::class,
 		's3'      => S3_Driver::class,
+		'webdav'  => Webdav_Driver::class,
 		'ftp'     => Ftp_Driver::class,
 	);
 
@@ -44,6 +45,7 @@ final class Destinations {
 		'gdrive'  => array( 'Google Drive', 'Google Drive' ),
 		'dropbox' => array( 'Dropbox', 'Dropbox' ),
 		's3'      => array( 'S3-compatible storage', 'S3' ),
+		'webdav'  => array( 'WebDAV', 'WebDAV' ),
 		'ftp'     => array( 'FTP server', 'FTP' ),
 	);
 

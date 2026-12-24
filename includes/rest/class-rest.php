@@ -152,6 +152,8 @@ final class Rest {
 			array( '/schedule', WP_REST_Server::CREATABLE, 'save_schedule', $settings ),
 			array( '/schedule/run', WP_REST_Server::CREATABLE, 'run_schedule', $settings ),
 			array( '/schedule/retention', WP_REST_Server::READABLE, 'schedule_retention', $settings ),
+			array( '/schedule/alerts', WP_REST_Server::CREATABLE, 'save_alerts', $settings ),
+			array( '/schedule/alerts', WP_REST_Server::DELETABLE, 'remove_alerts', $settings ),
 			array( '/schedule/password-test', WP_REST_Server::CREATABLE, 'test_password', $settings ),
 			array( '/schedule/password-advice', WP_REST_Server::DELETABLE, 'dismiss_password_advice', $settings ),
 			array( '/schedule/password-reminder', WP_REST_Server::DELETABLE, 'snooze_password_reminder', $settings ),
@@ -1188,17 +1190,39 @@ final class Rest {
 	}
 
 	/**
+	 * Saves a Slack or Discord webhook (when one is given) and sends a test message to the channel.
+	 *
+	 * @param WP_REST_Request $request Request with "url" as JSON.
+	 */
+	public static function save_alerts( WP_REST_Request $request ): array {
+		$params = (array) $request->get_json_params();
+		if ( isset( $params['url'] ) && is_string( $params['url'] ) && '' !== trim( $params['url'] ) ) {
+			\SiteFerry\Schedule\Alerts::save( $params['url'] );
+		}
+		\SiteFerry\Schedule\Alerts::test();
+		return array( 'alerts' => \SiteFerry\Schedule\Alerts::active() );
+	}
+
+	/**
+	 * Forgets the channel.
+	 */
+	public static function remove_alerts(): array {
+		\SiteFerry\Schedule\Alerts::save( '' );
+		return array( 'alerts' => null );
+	}
+
+	/**
 	 * What keeping scheduled backups would do after the next run, for the keep values in the
 	 * request (not saved). Changes nothing.
 	 *
-	 * @param WP_REST_Request $request Request with retain_mode, retain, keep_daily, keep_weekly, keep_monthly.
+	 * @param WP_REST_Request $request Request with retain_mode, retain, frequency, keep_hourly, keep_daily, keep_weekly, keep_monthly.
 	 */
 	public static function schedule_retention( WP_REST_Request $request ): array {
 		$input = array();
-		foreach ( array( 'retain_mode', 'retain', 'keep_daily', 'keep_weekly', 'keep_monthly' ) as $key ) {
+		foreach ( array( 'retain_mode', 'retain', 'frequency', 'keep_hourly', 'keep_daily', 'keep_weekly', 'keep_monthly' ) as $key ) {
 			$value = $request->get_param( $key );
 			if ( null !== $value && is_scalar( $value ) ) {
-				$input[ $key ] = 'retain_mode' === $key ? (string) $value : $value;
+				$input[ $key ] = in_array( $key, array( 'retain_mode', 'frequency' ), true ) ? (string) $value : $value;
 			}
 		}
 		return Schedule::retention_preview( $input );

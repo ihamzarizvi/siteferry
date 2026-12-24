@@ -52,6 +52,19 @@ if ( null !== Job::active( Storage::jobs_dir() ) ) {
 
 echo 'Schedule tests on ' . home_url() . "\n";
 
+// Also when this script is stopped: no schedule and no running backup stays behind.
+register_shutdown_function(
+	static function () {
+		Schedule::unschedule_all();
+		delete_option( Schedule::OPTION );
+		delete_option( Schedule::STATE );
+		$left = Job::active( Storage::jobs_dir() );
+		if ( null !== $left && 'schedule' === $left->option( 'origin', '' ) ) {
+			Runner::cancel( $left, 'Cancelled.', 20.0 );
+		}
+	}
+);
+
 $sf_admin = (int) get_users(
 	array(
 		'role'   => 'administrator',
@@ -169,7 +182,7 @@ Sf_Test::run(
 		$autoload = $wpdb->get_var( $wpdb->prepare( "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", Schedule::OPTION ) );
 		Sf_Test::ok( in_array( $autoload, array( 'no', 'off' ), true ), 'not autoloaded: ' . $autoload );
 
-		foreach ( array( array( 'time' => '25:00' ), array( 'send_to' => 'dropbox' ), array( 'email' => 'nobody' ), array( 'frequency' => 'hourly' ) ) as $bad ) {
+		foreach ( array( array( 'time' => '25:00' ), array( 'send_to' => 'nosuchplace' ), array( 'email' => 'nobody' ), array( 'frequency' => 'sometimes' ) ) as $bad ) {
 			list( $status, $error ) = sf_rest( 'POST', '/schedule', $sf_admin, array(), $bad );
 			Sf_Test::same( 400, $status, wp_json_encode( $bad ) . ' ' . wp_json_encode( $error ) );
 		}
@@ -185,6 +198,13 @@ Sf_Test::run(
 		Sf_Test::same( 1, count( sf_events( Schedule::HOOK_START ) ), 'exactly one start planned:' );
 	}
 );
+
+// These tests make backups; a storage that is connected on this site must never get one.
+sf_fresh();
+if ( '' !== Schedule::settings()['send_to'] ) {
+	echo "Stopped: the schedule would send backups to a storage.\n";
+	exit( 1 );
+}
 
 Sf_Test::run(
 	'cron: a due start makes a scheduled backup, plans the next one, and records the result',

@@ -2830,7 +2830,7 @@
 				el( 'button', { type: 'button', class: 'sf-light is-empty', onclick: () => showTab( 'storage' ) }, [
 					el( 'span', { class: 'sf-lamp', 'aria-hidden': 'true' } ),
 					el( 'span', { class: 'sf-light-name', text: __( 'Add a second place', 'siteferry' ) } ),
-					el( 'span', { class: 'sf-light-note', text: __( 'Google Drive, Dropbox, S3 or FTP', 'siteferry' ) } ),
+					el( 'span', { class: 'sf-light-note', text: __( 'Google Drive, Dropbox, S3, WebDAV or FTP', 'siteferry' ) } ),
 				] )
 			);
 		}
@@ -6819,11 +6819,44 @@
 		}
 	}
 
+	/** The Slack or Discord channel: which one is saved, never its address. */
+	function renderAlerts() {
+		const input = $( 'siteferry-alert-url' );
+		const names = { slack: 'Slack', discord: 'Discord' };
+		input.value = '';
+		/* translators: %s: Slack or Discord */
+		input.placeholder = schedule.alerts ? sprintf( __( '%s channel saved', 'siteferry' ), names[ schedule.alerts ] ) : 'https://hooks.slack.com/services/...';
+		$( 'siteferry-alert-test' ).textContent = schedule.alerts ? __( 'Send a test', 'siteferry' ) : __( 'Save and send a test', 'siteferry' );
+		$( 'siteferry-alert-remove' ).hidden = ! schedule.alerts;
+	}
+
+	async function changeAlerts( method ) {
+		const go = $( 'siteferry-alert-test' );
+		const result = $( 'siteferry-alert-result' );
+		const say = ( text, state ) => {
+			result.textContent = text;
+			result.className = state;
+		};
+		go.disabled = true;
+		say( '', '' );
+		try {
+			const answer = await api( method, 'schedule/alerts', method === 'POST' ? { json: { url: $( 'siteferry-alert-url' ).value } } : {} );
+			schedule.alerts = answer.alerts;
+			renderAlerts();
+			say( method === 'POST' ? __( 'Sent. Check the channel.', 'siteferry' ) : __( 'Removed.', 'siteferry' ), 'is-good' );
+		} catch ( error ) {
+			say( error.message, 'is-bad' );
+		} finally {
+			go.disabled = false;
+		}
+	}
+
 	/** Puts the saved schedule into the form. */
 	function fillScheduleForm() {
 		const form = $( 'siteferry-schedule-form' );
 		const s = schedule.settings;
 		renderPasswordState();
+		renderAlerts();
 		Array.from( form.elements ).forEach( ( input ) => {
 			if ( ! input.name || ! ( input.name in s ) ) {
 				return;
@@ -6897,7 +6930,7 @@
 		const box = $( 'siteferry-keep-preview' );
 		const mode = form.querySelector( 'input[name=retain_mode]:checked' );
 		const query = { retain_mode: mode ? mode.value : 'newest' };
-		[ 'retain', 'keep_daily', 'keep_weekly', 'keep_monthly' ].forEach( ( key ) => {
+		[ 'retain', 'frequency', 'keep_hourly', 'keep_daily', 'keep_weekly', 'keep_monthly' ].forEach( ( key ) => {
 			query[ key ] = form.elements[ key ].value;
 		} );
 		const seq = ++keepSeq;
@@ -6916,6 +6949,7 @@
 		}
 		const reasons = {
 			newest: __( 'newest', 'siteferry' ),
+			hour: __( 'newest of its hour', 'siteferry' ),
 			day: __( 'newest of its day', 'siteferry' ),
 			week: __( 'newest of its week', 'siteferry' ),
 			month: __( 'newest of its month', 'siteferry' ),
@@ -7037,7 +7071,7 @@
 			[ meter.one, now[ 2 ], __( '1 away from this server', 'siteferry' ) ],
 		];
 		const hints = {
-			offsite: __( 'Add a storage away from this server, such as Google Drive, Dropbox, S3 or an FTP server.', 'siteferry' ),
+			offsite: __( 'Add a storage away from this server, such as Google Drive, Dropbox, S3, WebDAV or an FTP server.', 'siteferry' ),
 			kind: __( 'Add a different kind of place: this server, a cloud storage or an FTP server.', 'siteferry' ),
 			copies: __( 'Add one more place, so there are three copies.', 'siteferry' ),
 		};
@@ -7089,8 +7123,9 @@
 		const form = $( 'siteferry-schedule-form' );
 		const frequency = form.elements.frequency.value;
 		form.querySelectorAll( '[data-when]' ).forEach( ( field ) => {
-			field.hidden = field.dataset.when !== frequency;
+			field.hidden = field.dataset.when === '!hourly' ? frequency === 'hourly' : field.dataset.when !== frequency;
 		} );
+		$( 'siteferry-schedule-time-label' ).textContent = frequency === 'hourly' ? __( 'Counted from', 'siteferry' ) : __( 'At', 'siteferry' );
 		// At least one place: with no storage ticked, the backups stay on this server.
 		const anyStorage = !! form.querySelector( 'input[name=send_to]:checked' );
 		if ( ! anyStorage ) {
@@ -7158,7 +7193,7 @@
 				data[ input.name ] = input.value.trim();
 			}
 		} );
-		[ 'weekday', 'monthday', 'retain', 'update_retain', 'full_every', 'keep_daily', 'keep_weekly', 'keep_monthly', 'recheck_cap_mb' ].forEach( ( key ) => {
+		[ 'every_hours', 'weekday', 'monthday', 'keep_hourly', 'retain', 'update_retain', 'full_every', 'keep_daily', 'keep_weekly', 'keep_monthly', 'recheck_cap_mb' ].forEach( ( key ) => {
 			data[ key ] = data[ key ] === '' ? NaN : Number( data[ key ] );
 		} );
 		return data;
@@ -7167,7 +7202,10 @@
 	/** "every Monday at 03:00, to Dropbox, keeping the newest 7." */
 	function describeSchedule( s ) {
 		let when;
-		if ( s.frequency === 'weekly' ) {
+		if ( s.frequency === 'hourly' ) {
+			/* translators: %d: a number of hours */
+			when = sprintf( _n( 'every hour', 'every %d hours', Number( s.every_hours ), 'siteferry' ), Number( s.every_hours ) );
+		} else if ( s.frequency === 'weekly' ) {
 			/* translators: 1: day of the week, such as Monday, 2: time of day, such as 03:00 */
 			when = sprintf( __( 'every %1$s at %2$s', 'siteferry' ), WEEKDAYS[ s.weekday ], s.time );
 		} else if ( s.frequency === 'monthly' ) {
@@ -7202,6 +7240,16 @@
 				Number( s.keep_weekly ),
 				Number( s.keep_monthly )
 			);
+			if ( s.frequency === 'hourly' && Number( s.keep_hourly ) ) {
+				keep = sprintf(
+					/* translators: 1: number of hours, 2: number of days, 3: number of weeks, 4: number of months */
+					__( 'keeping one an hour for %1$d hours, one a day for %2$d days, one a week for %3$d weeks and one a month for %4$d months', 'siteferry' ),
+					Number( s.keep_hourly ),
+					Number( s.keep_daily ),
+					Number( s.keep_weekly ),
+					Number( s.keep_monthly )
+				);
+			}
 		}
 		const text = sprintf(
 			/* translators: 1: how often, such as every Monday at 03:00, 2: where, such as to Dropbox, 3: how many are kept, such as keeping the newest 7 */
@@ -8858,6 +8906,8 @@
 		);
 		$( 'siteferry-schedule-revert' ).addEventListener( 'click', fillScheduleForm );
 		$( 'siteferry-schedule-form' ).addEventListener( 'submit', saveSchedule );
+		$( 'siteferry-alert-test' ).addEventListener( 'click', () => changeAlerts( 'POST' ) );
+		$( 'siteferry-alert-remove' ).addEventListener( 'click', () => changeAlerts( 'DELETE' ) );
 		$( 'siteferry-schedule-form' ).addEventListener( 'change', syncScheduleForm );
 		$( 'siteferry-schedule-form' ).addEventListener( 'change', ( event ) => {
 			if ( event.target && event.target.name === 'encrypt' ) {

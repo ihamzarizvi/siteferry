@@ -379,7 +379,8 @@ final class Recheck {
 	}
 
 	/**
-	 * Emails damaged or missing copies to the schedule's address (unless emails are off).
+	 * Emails damaged or missing copies to the schedule's address (unless emails are off), and posts
+	 * them to the Slack or Discord channel when one is set.
 	 *
 	 * @param string[] $bad     What is wrong.
 	 * @param string[] $skipped Backups skipped for their size.
@@ -387,13 +388,7 @@ final class Recheck {
 	 */
 	public static function notify( array $bad, array $skipped ): bool {
 		$settings = Schedule::settings();
-		if ( 'never' === $settings['notify'] ) {
-			return false;
-		}
-		$to = '' !== $settings['email'] ? $settings['email'] : (string) get_option( 'admin_email' );
-		if ( '' === $to ) {
-			return false;
-		}
+		$to       = '' !== $settings['email'] ? $settings['email'] : (string) get_option( 'admin_email' );
 		$site = (string) wp_parse_url( home_url(), PHP_URL_HOST );
 		/* translators: %s: site address */
 		$subject = sprintf( __( '[%s] A stored backup is damaged or missing', 'siteferry' ), $site );
@@ -409,7 +404,8 @@ final class Recheck {
 		$lines[] = '';
 		$lines[] = __( 'Make a new backup and send it to the storage, or restore from another copy if you need one.', 'siteferry' );
 		$lines[] = 'SiteFerry: ' . admin_url( 'admin.php?page=siteferry' );
-		return (bool) wp_mail( $to, $subject, implode( "\n", $lines ) );
+		\SiteFerry\Schedule\Alerts::send( $subject, implode( "\n", $lines ) );
+		return 'never' !== $settings['notify'] && '' !== $to && wp_mail( $to, $subject, implode( "\n", $lines ) );
 	}
 
 	/**

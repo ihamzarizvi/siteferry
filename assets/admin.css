@@ -4597,6 +4597,22 @@ details.sf-dest[open] > .sf-dest-head::after {
 	vertical-align: baseline;
 }
 
+.siteferry .sf-alert-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 14px;
+	align-items: center;
+	margin: 0 0 10px;
+}
+
+.siteferry #siteferry-alert-result.is-good {
+	color: var(--sf-starboard);
+}
+
+.siteferry #siteferry-alert-result.is-bad {
+	color: var(--sf-port);
+}
+
 /* ------------------------------------------------------------ reset site */
 
 .sf-reset {
@@ -4721,4 +4737,11 @@ details.sf-dest[open] > .sf-dest-head::after {
 	flex-wrap: wrap;
 	gap: 8px 12px;
 	align-items: center;
+}
+
+/* On a phone the menu stands under its label, at the same edge. */
+@media (max-width: 782px) {
+	.siteferry .sf-split select {
+		margin-left: 0;
+	}
 }

@@ -6,6 +6,7 @@
     For each driver, starts its fake server on 127.0.0.1 with test logins generated for this run
     (data in tests\tmp\), runs the WordPress storage test through WP-CLI and stops the server:
       s3:  tests\tools\fake-s3-server.php under "php -S" (port 18765)
+      webdav: tests\tools\fake-webdav-server.php under "php -S" (port 18775), like Nextcloud
       ftp: tests\tools\fake-ftp-server.php, explicit FTPS with a self-signed certificate (port 18767)
       gdrive: tests\tools\fake-google-server.php under "php -S" (port 18769), OAuth and Drive
       gdrive-relay: the same, plus the real relay (relay\public\index.php, port 18771) in between
@@ -22,7 +23,7 @@
 #>
 param(
     [string] $Site = 'siteferry-src',
-    [ValidateSet('s3', 'ftp', 'gdrive', 'gdrive-relay', 'dropbox', 'dropbox-relay', 'all')] [string] $Driver = 'all',
+    [ValidateSet('s3', 'webdav', 'ftp', 'gdrive', 'gdrive-relay', 'dropbox', 'dropbox-relay', 'all')] [string] $Driver = 'all',
     [switch] $Serve,
     [switch] $Keep,
     [switch] $Full
@@ -160,6 +161,12 @@ function Start-FakeServer([string] $Kind, [string] $Dir) {
         $env:SITEFERRY_FAKE_S3_DIR = $Dir
         $env:SITEFERRY_FAKE_S3_URL = "http://127.0.0.1:$port"
         $arguments = @('-n', '-d', 'memory_limit=512M', '-S', "127.0.0.1:$port", (Join-Path $root 'tests\tools\fake-s3-server.php'))
+    } elseif ($Kind -eq 'webdav') {
+        $port = 18775
+        Write-Json (Join-Path $Dir 'config.json') ([ordered] @{ port = $port; user = 'tester'; pass = New-TestKey 24 })
+        New-Item -ItemType Directory -Force (Join-Path $Dir 'data') | Out-Null
+        $env:SITEFERRY_FAKE_WEBDAV_DIR = $Dir
+        $arguments = @('-n', '-d', 'memory_limit=512M', '-S', "127.0.0.1:$port", (Join-Path $root 'tests\tools\fake-webdav-server.php'))
     } else {
         $port = 18767
         $user = 'sftest-' + (New-TestKey 6).ToLower().Replace('+', 'x').Replace('/', 'y')
@@ -175,7 +182,7 @@ function Start-FakeServer([string] $Kind, [string] $Dir) {
     return @(Start-Php $arguments $Dir 'server' $port)
 }
 
-$kinds = if ($Driver -eq 'all') { @('s3', 'ftp', 'gdrive', 'gdrive-relay', 'dropbox', 'dropbox-relay') } else { @($Driver) }
+$kinds = if ($Driver -eq 'all') { @('s3', 'webdav', 'ftp', 'gdrive', 'gdrive-relay', 'dropbox', 'dropbox-relay') } else { @($Driver) }
 if ($Serve -and $kinds.Count -ne 1) { throw 'Use -Serve with one -Driver.' }
 
 $failed = 0
@@ -198,7 +205,7 @@ foreach ($kind in $kinds) {
     }
     finally {
         foreach ($server in $servers) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
-        foreach ($name in 'SITEFERRY_TEST_STORAGE', 'SITEFERRY_FAKE_S3_DIR', 'SITEFERRY_FAKE_S3_URL', 'SITEFERRY_FAKE_FTP_DIR', 'SITEFERRY_FAKE_GOOGLE_DIR', 'SITEFERRY_FAKE_DROPBOX_DIR', 'SITEFERRY_RELAY_CONFIG', 'SITEFERRY_FAKE_RELAY_URL') {
+        foreach ($name in 'SITEFERRY_TEST_STORAGE', 'SITEFERRY_FAKE_S3_DIR', 'SITEFERRY_FAKE_S3_URL', 'SITEFERRY_FAKE_FTP_DIR', 'SITEFERRY_FAKE_WEBDAV_DIR', 'SITEFERRY_FAKE_GOOGLE_DIR', 'SITEFERRY_FAKE_DROPBOX_DIR', 'SITEFERRY_RELAY_CONFIG', 'SITEFERRY_FAKE_RELAY_URL') {
             Remove-Item "Env:\$name" -ErrorAction SilentlyContinue
         }
         if (-not $Keep) {
