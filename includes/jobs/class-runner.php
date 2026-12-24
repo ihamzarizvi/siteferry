@@ -183,6 +183,16 @@ final class Runner {
 	}
 
 	/**
+	 * Whether a request is waiting to cancel this job.
+	 *
+	 * @param Job $job The job.
+	 */
+	public static function stopping( Job $job ): bool {
+		clearstatcache( true, $job->path( self::STOP ) );
+		return is_file( $job->path( self::STOP ) );
+	}
+
+	/**
 	 * Runs every step's cleanup, last step first.
 	 *
 	 * @param Job $job The job.

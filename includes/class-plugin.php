@@ -28,6 +28,7 @@ final class Plugin {
 		add_action( 'init', array( __CLASS__, 'upgrade' ) );
 		Rest\Rest::register();
 		Schedule\Schedule::register();
+		Jobs\Background::register();
 		Schedule\Before_Updates::register();
 		Check\Recheck::register();
 		Import\Undo_Copy::register();
@@ -84,6 +85,7 @@ final class Plugin {
 	 */
 	public static function deactivate(): void {
 		Schedule\Schedule::unschedule_all();
+		wp_unschedule_hook( Jobs\Background::HOOK );
 	}
 
 	/**

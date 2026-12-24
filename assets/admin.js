@@ -412,6 +412,8 @@
 	function progressView( id, ends ) {
 		const box = $( id );
 		let leg = null;
+		let alone = false; // The server goes on without this page.
+		const pace = paceMeter();
 		const part = ( name ) => box.querySelector( '.' + name );
 
 		function frame( state, title ) {
@@ -420,6 +422,7 @@
 					el( 'div', { class: 'sf-progress-head' }, [ el( 'p', { class: 'sf-progress-title' } ), el( 'span', { class: 'sf-progress-percent' } ) ] ),
 					el( 'div', { class: 'sf-route-wrap' } ),
 					el( 'p', { class: 'sf-route-caption' } ),
+					el( 'p', { class: 'sf-progress-pace', hidden: true }, [ el( 'span', { class: 'sf-pace-speed' } ), el( 'span', { class: 'sf-pace-alone' } ) ] ),
 					el( 'div', { class: 'sf-progress-body' } )
 				);
 			}
@@ -475,9 +478,19 @@
 					  );
 		}
 
+		/** The line under the route: speed and time left, and whether the page may be closed. */
+		function tempo( text ) {
+			const line = part( 'sf-progress-pace' );
+			part( 'sf-pace-speed' ).textContent = text;
+			part( 'sf-pace-alone' ).textContent = alone ? __( 'You can close this page: the download goes on by itself.', 'siteferry' ) : '';
+			line.hidden = ! text && ! alone;
+		}
+
 		return {
 			start( title ) {
 				leg = null;
+				alone = false;
+				pace.reset();
 				box.replaceChildren();
 				frame( 'running', title );
 				box.scrollIntoView( { block: 'nearest' } );
@@ -491,6 +504,11 @@
 				frame( 'running', p.message || __( 'Working...', 'siteferry' ) );
 				const route = stagesOf( names, index, fraction );
 				draw( route.names, route.index, route.fraction, false, route.labels, index < names.length ? stepLabel( names[ index ] ) : '' );
+				tempo( BYTE_STEPS.includes( names[ index ] ) ? pace.read( p.done || 0, p.total || 0 ) : '' );
+			},
+			/** The server carries this download on by itself, with or without the page. */
+			unattended() {
+				alone = true;
 			},
 			note( message ) {
 				frame( 'running', message );
@@ -498,10 +516,12 @@
 			update( done, total, message ) {
 				frame( 'running', message );
 				draw( [ 'upload' ], 0, total > 0 ? Math.min( 1, done / total ) : 0, false );
+				tempo( pace.read( done, total ) );
 			},
 			/** Ends the crossing: arrived (every leg done), or stopped where the job is. */
 			finish( ok, title, nodes, arrived = ok ) {
 				frame( ok ? 'done' : 'failed', title );
+				part( 'sf-progress-pace' ).hidden = true;
 				if ( part( 'sf-progress-cancel' ) ) {
 					part( 'sf-progress-cancel' ).remove();
 				}
@@ -542,6 +562,61 @@
 				part( 'sf-progress-head' ).append( stop );
 			},
 		};
+	}
+
+	/** Steps whose progress counts bytes that travel. */
+	const BYTE_STEPS = [ 'fetch.download', 'fetch.link', 'check.download' ];
+
+	/**
+	 * Speed and time left, from the last half minute (the data arrives in pieces, so it is measured
+	 * from piece to piece). Says nothing until it can tell, or while nothing arrives.
+	 */
+	function paceMeter() {
+		let seen = [];
+		return {
+			reset() {
+				seen = [];
+			},
+			read( done, total ) {
+				const now = Date.now();
+				const last = seen[ seen.length - 1 ];
+				if ( last && done < last.done ) {
+					seen = []; // Another file, or a piece again.
+				}
+				if ( ! seen.length || done > seen[ seen.length - 1 ].done ) {
+					seen.push( { at: now, done } );
+				}
+				while ( seen.length > 3 && now - seen[ 0 ].at > 30000 ) {
+					seen.shift();
+				}
+				const first = seen[ 0 ];
+				const end = seen[ seen.length - 1 ];
+				if ( seen.length < 2 || end.at - first.at < 4000 || now - end.at > 20000 || total <= done ) {
+					return '';
+				}
+				const rate = ( ( end.done - first.done ) * 1000 ) / ( end.at - first.at );
+				return sprintf(
+					/* translators: 1: amount per second, such as 4.2 MB, 2: time left, such as about 3 minutes left */
+					__( '%1$s per second, %2$s', 'siteferry' ),
+					bytes( rate ),
+					timeLeft( Math.max( 0, ( total - done ) / rate - ( now - end.at ) / 1000 ) )
+				);
+			},
+		};
+	}
+
+	/** "less than a minute left", "about 4 minutes left" or "about 2.5 hours left". */
+	function timeLeft( seconds ) {
+		if ( seconds < 60 ) {
+			return __( 'less than a minute left', 'siteferry' );
+		}
+		if ( seconds < 5400 ) {
+			const minutes = Math.round( seconds / 60 );
+			/* translators: %d: number of minutes */
+			return sprintf( _n( 'about %d minute left', 'about %d minutes left', minutes, 'siteferry' ), minutes );
+		}
+		/* translators: %s: number of hours, such as 2.5 */
+		return sprintf( __( 'about %s hours left', 'siteferry' ), ( seconds / 3600 ).toFixed( 1 ) );
 	}
 
 	function warningList( job ) {
@@ -706,7 +781,18 @@
 					continue; // The answer to the cancelling decides.
 				}
 				if ( error.status === 409 ) {
-					await sleep( 2000 );
+					// The site's own request is running it (a download goes on by itself), or this page's
+					// earlier one still is: show how far it is, and try again.
+					try {
+						const live = await api( 'GET', 'jobs/' + id, { token, nonce: false } );
+						if ( live && ( live.status === 'running' || live.status === 'pending' ) ) {
+							if ( view && live.type === 'fetch' ) {
+								view.unattended();
+							}
+							onProgress( live );
+						}
+					} catch ( e ) {} // Only the picture.
+					await sleep( 1500 );
 					continue;
 				}
 				if ( error.status === 403 || error.status === 404 || ++failures > 6 ) {
@@ -731,6 +817,43 @@
 			if ( job.status === 'done' || job.status === 'failed' || job.status === 'waiting' ) {
 				return job;
 			}
+		}
+	}
+
+	/**
+	 * Watches a job that runs by itself and that another browser started: no slices from here, only
+	 * the picture, and Cancel. Resolves to the ended job, as driveJob does.
+	 */
+	async function watchJob( id, view ) {
+		let stopping = null;
+		let failures = 0;
+		const offer = () => view.cancellable( () => ( stopping = stopJob( id, null ) ) );
+		view.unattended();
+		offer();
+		for ( ;; ) {
+			if ( stopping ) {
+				const ended = await stopping;
+				if ( ended ) {
+					return ended;
+				}
+				stopping = null;
+				offer();
+			}
+			try {
+				const job = await api( 'GET', 'jobs/' + id );
+				failures = 0;
+				if ( ! stopping ) {
+					view.job( job );
+					if ( job.status === 'done' || job.status === 'failed' ) {
+						return job;
+					}
+				}
+			} catch ( error ) {
+				if ( error.status === 403 || error.status === 404 || ++failures > 6 ) {
+					throw error;
+				}
+			}
+			await sleep( 1500 );
 		}
 	}
 
@@ -3689,6 +3812,74 @@
 		return ok;
 	}
 
+	/** Shows how a download ended that went on while the page was closed, or was started elsewhere. */
+	async function showFetched( view, job ) {
+		if ( job.cancelled || job.error === 'Cancelled.' ) {
+			view.hide();
+			notice( __( 'The download was cancelled. What had arrived is deleted.', 'siteferry' ), 'success' );
+			return;
+		}
+		if ( job.status !== 'done' ) {
+			view.finish( false, __( 'Not downloaded', 'siteferry' ), [ el( 'p', { text: job.error } ), ...warningList( job ) ] );
+			return;
+		}
+		const name = job.result.fetched.name;
+		await loadLocalBackups();
+		const item = items().find( ( entry ) => entry.name === name );
+		const said = el( 'p', {}, around(
+			sprintf(
+				/* translators: %s: file name of the backup */
+				__( '%s is in the list of backups. Nothing on this site has changed.', 'siteferry' ),
+				NODE_MARK
+			),
+			el( 'span', { class: 'sf-result-name', text: name } )
+		) );
+		const nodes = [ said ];
+		if ( item && item.error ) {
+			nodes.push( el( 'p', { text: item.error } ) );
+		} else if ( item && can( 'restore' ) ) {
+			nodes.push( el( 'p', { class: 'sf-actions' }, [
+				button( __( 'Check and restore...', 'siteferry' ), () => {
+					view.hide();
+					openRestore( item );
+				}, 'button button-primary' ),
+			] ) );
+		}
+		view.finish( true, __( 'Downloaded to this server', 'siteferry' ), nodes );
+	}
+
+	/** Back on the page while a download runs: shows it again, with Cancel. */
+	async function followFetch( active, token ) {
+		if ( fetchingArrival ) {
+			return;
+		}
+		fetchingArrival = true;
+		syncArrivalButtons();
+		const view = progressView( 'siteferry-job-progress' );
+		view.start( ( active.progress && active.progress.message ) || __( 'Downloading...', 'siteferry' ) );
+		view.job( active );
+		try {
+			const job = token ? await driveJob( active.id, token, progressHandler( view ), view ) : await watchJob( active.id, view );
+			store.remove( JOB_KEY );
+			await showFetched( view, job );
+		} catch ( error ) {
+			view.finish( false, __( 'Lost track of the download', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
+		} finally {
+			fetchingArrival = false;
+			syncArrivalButtons();
+		}
+	}
+
+	/** A download this browser started has ended since: says how. */
+	async function showEndedFetch( saved ) {
+		try {
+			const job = await api( 'GET', 'jobs/' + saved.id );
+			if ( job.type === 'fetch' && ( job.status === 'done' || job.status === 'failed' ) ) {
+				await showFetched( progressView( 'siteferry-job-progress' ), job );
+			}
+		} catch ( error ) {} // Too old, or cleaned up: nothing to say.
+	}
+
 	/** What to call the place a pasted link points to, for the progress bar. */
 	function linkPlace( link ) {
 		const host = hostOf( link ).split( /[/?#]/ )[ 0 ].replace( /^www\./, '' ); // Only the server's name, not the whole link.
@@ -4311,6 +4502,9 @@
 			restore.job = { id: started.job.id, token: started.token };
 			const job = await driveJob( started.job.id, started.token, progressHandler( view ) );
 			store.remove( JOB_KEY );
+			if ( ! restore ) {
+				return; // Closed meanwhile, which cancelled the download.
+			}
 			restore.job = null;
 			if ( job.status !== 'done' ) {
 				restore.phase = 'failed'; syncTask();
@@ -8157,7 +8351,11 @@
 		renderUnfinished( status.uploads );
 		const active = status.active;
 		if ( ! active ) {
+			const ended = store.get( JOB_KEY );
 			store.remove( JOB_KEY );
+			if ( ended && ended.type === 'fetch' ) {
+				showEndedFetch( ended );
+			}
 			return;
 		}
 		if ( active.origin === 'schedule' ) {
@@ -8166,6 +8364,10 @@
 		}
 		const saved = store.get( JOB_KEY );
 		const token = saved && saved.id === active.id ? saved.token : null;
+		if ( active.type === 'fetch' ) {
+			followFetch( active, token ); // Goes on by itself: nothing to resume.
+			return;
+		}
 		const what = JOB_NAMES[ active.type ] || __( 'A job', 'siteferry' );
 		$( 'siteferry-active-text' ).textContent =
 			sprintf(

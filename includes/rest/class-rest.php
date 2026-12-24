@@ -1067,6 +1067,7 @@ final class Rest {
 		ignore_user_abort( true );
 		Runner::run_slice( $job, new Slice_Budget( $seconds ) );
 		Schedule::after_slice( $job ); // A scheduled backup asks for its next slice itself.
+		\SiteFerry\Jobs\Background::after_slice( $job ); // So does a download.
 		return $job->summary();
 	}
 
@@ -1181,6 +1182,7 @@ final class Rest {
 		$checked = rest_sanitize_boolean( $request->get_param( 'discard' ) ) && self::only_checked( $job );
 		// A slice that is running ends early for it; not a restore's, which may be changing the site.
 		Runner::cancel( $job, 'Cancelled.', 'import' === $job->type() ? 0.0 : 8.0 );
+		\SiteFerry\Jobs\Background::forget( $job->id() );
 		$summary = $job->summary();
 		if ( $checked ) {
 			Io::remove_tree( $job->dir() );
@@ -1501,6 +1503,7 @@ final class Rest {
 		self::assert_idle();
 		$params = (array) $request->get_json_params();
 		list( $job, $token ) = Transfer::fetch( (string) $request['dest'], isset( $params['name'] ) ? (string) $params['name'] : '' );
+		\SiteFerry\Jobs\Background::adopt( $job, $token ); // It goes on when the page is closed.
 		return array(
 			'job'   => $job->summary(),
 			'token' => $token,
@@ -1517,6 +1520,7 @@ final class Rest {
 		self::assert_idle();
 		$params = (array) $request->get_json_params();
 		list( $job, $token ) = Transfer::fetch_link( isset( $params['url'] ) ? (string) $params['url'] : '' );
+		\SiteFerry\Jobs\Background::adopt( $job, $token ); // It goes on when the page is closed.
 		return array(
 			'job'   => $job->summary(),
 			'token' => $token,
@@ -1532,6 +1536,7 @@ final class Rest {
 		self::assert_idle();
 		$params = (array) $request->get_json_params();
 		list( $job, $token ) = Transfer::fetch_drive_file( isset( $params['id'] ) ? (string) $params['id'] : '' );
+		\SiteFerry\Jobs\Background::adopt( $job, $token ); // It goes on when the page is closed.
 		return array(
 			'job'   => $job->summary(),
 			'token' => $token,

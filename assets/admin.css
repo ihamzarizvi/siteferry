@@ -653,6 +653,21 @@
 	color: var(--sf-ink-soft);
 }
 
+.sf-progress-pace {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 2px 16px;
+	margin: 10px 0 0;
+	font-size: 13px;
+	color: var(--sf-ink-soft);
+}
+
+.sf-progress-pace[hidden],
+.sf-progress-pace > :empty {
+	display: none;
+}
+
 .sf-progress-body:empty {
 	display: none;
 }

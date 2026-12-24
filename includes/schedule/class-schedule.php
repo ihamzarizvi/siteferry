@@ -566,32 +566,7 @@ final class Schedule {
 			self::forget_current( $job->id() );
 			return;
 		}
-		self::kick( $job->id(), (string) $current['token'] );
-	}
-
-	/**
-	 * Asks this site for the next slice of a job, without waiting for the answer.
-	 *
-	 * @param string $id    Job id.
-	 * @param string $token The job token, encrypted.
-	 */
-	private static function kick( string $id, string $token ): void {
-		try {
-			$token = Secrets::site()->decrypt( $token );
-		} catch ( Secret_Exception $e ) {
-			return; // The watchdog carries on.
-		}
-		wp_remote_post(
-			rest_url( 'siteferry/v1/jobs/' . $id . '/run' ),
-			array(
-				'blocking'  => false,
-				'timeout'   => 1,
-				'headers'   => array( 'X-SiteFerry-Job' => $token ),
-				'cookies'   => array(),
-				// As WordPress does for its own cron requests to the site.
-				'sslverify' => apply_filters( 'https_local_ssl_verify', false ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
-			)
-		);
+		\SiteFerry\Jobs\Background::kick( $job->id(), (string) $current['token'] );
 	}
 
 	/**

@@ -49,6 +49,7 @@ foreach ( wp_roles()->role_objects as $siteferry_role ) {
 // Scheduled backups (deactivation removes these too).
 wp_unschedule_hook( 'siteferry_scheduled_backup' );
 wp_unschedule_hook( 'siteferry_schedule_watchdog' );
+wp_unschedule_hook( 'siteferry_background_watchdog' );
 wp_unschedule_hook( 'siteferry_recheck' );
 wp_unschedule_hook( 'siteferry_recheck_slice' );
 wp_unschedule_hook( 'siteferry_cleanup' );
