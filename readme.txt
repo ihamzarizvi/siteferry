@@ -3,7 +3,7 @@ Contributors: xsofty, hamzarizvi
 Tags: backup, migration, restore, google drive, cloud backup
 Requires at least: 5.8
 Requires PHP: 7.4
-Tested up to: 7.1
+Tested up to: 7.2
 Stable tag: 0.49.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -33,7 +33,8 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 
 * **Preview first:** SiteFerry checks the backup and shows what will change before anything is touched.
 * **Undo:** what a restore replaces is kept on your server for 7 days, so **Undo this restore** puts your site back in seconds.
-* **Restore from a link:** paste a Google Drive or Dropbox share link, or a direct link to a backup file, or choose any backup file in your Google Drive.
+* **Restore from a link:** paste a Google Drive or Dropbox share link, or a direct link to a backup file.
+* **Import from Google Drive:** sign in, pick the backup, and it comes straight to your server.
 * **Partial restore:** bring back only the database, one table, one plugin, one theme or single files.
 * **Automatic rollback:** if a restore fails halfway, the site is put back as it was.
 
@@ -58,7 +59,7 @@ Back up, restore and migrate WordPress sites. Scheduled backups to Google Drive,
 1. In your dashboard, go to **Plugins → Add Plugin**, search for **SiteFerry** and click **Install Now**, then **Activate**.
 2. Open **SiteFerry** in the admin menu and click **Back up now**.
 3. To keep copies off your server, open the **Storage** tab and connect Google Drive, Dropbox, S3 or FTP.
-4. Click **Automatic backups** on the Backups tab to back up automatically.
+4. Open the **Automatic** tab to back up on a schedule.
 
 == Frequently Asked Questions ==
 
@@ -76,7 +77,7 @@ On the Backups tab, click **Restore** next to the backup. SiteFerry checks it, s
 
 = How do I move my site to a new host or domain? =
 
-Install SiteFerry on the new site, open **Move a site**, choose **Receive a site here** and click **Make a key**. Paste that key into **Move a site** on the old site. The site is backed up, encrypted and sent straight to the new server. On the new site, click **Move it here**. Addresses are replaced for you.
+Install SiteFerry on the new site, open **Restore or move**, choose **Receive a site here** and click **Make a key**. Paste that key under **Restore or move** on the old site. The site is backed up, encrypted and sent straight to the new server. On the new site, click **Move it here**. Addresses are replaced for you.
 
 You can also download a backup from the old site and use **Restore from a file** on the new one.
 
@@ -86,15 +87,15 @@ Yes. Make the key on the live site and paste it into SiteFerry on your local sit
 
 = How do I schedule automatic backups? =
 
-Click **Automatic backups** on the Backups tab, tick **Back up automatically** and choose daily, weekly or monthly, the time, and where the backups go (this server, Google Drive, Dropbox, S3 or FTP). Set how many to keep, and SiteFerry deletes older scheduled backups for you. Nobody needs to be logged in for it to run.
+Open the **Automatic** tab, turn on **Back up automatically** and choose daily, weekly or monthly, the time, and where the backups go (this server, Google Drive, Dropbox, S3 or FTP). Set how many to keep, and SiteFerry deletes older scheduled backups for you. Nobody needs to be logged in for it to run.
 
 = How do I back up to Google Drive or Dropbox? =
 
-Open the **Storage** tab, open Google Drive or Dropbox and click **Sign in**. SiteFerry can only see the files and folder it makes itself, nothing else in your account. Then choose that storage under **Backup options** or in **Automatic backups**.
+Open the **Storage** tab, open Google Drive or Dropbox and click **Sign in**. SiteFerry can only see the files and folder it makes itself, nothing else in your account. Then choose that storage under **Options**, next to **Back up now**, or on the **Automatic** tab.
 
 = Can I restore a backup that is in Google Drive or Dropbox? =
 
-Yes. Backups SiteFerry sent there are in the list on the Backups tab: click **Restore**. For any other backup file, open **Restore from a file** and paste its share link (shared with "Anyone with the link"), or, with Google Drive connected, click **Choose from Google Drive** and pick the file.
+Yes. Backups SiteFerry sent there are in the list on the Backups tab: click **Restore**. For any other backup file, open **Restore or move** and click **Import from Google Drive**: sign in with Google, pick the file, and SiteFerry downloads and checks it. Or paste its share link (shared with "Anyone with the link") under **Import from a link**.
 
 = What happens if a backup or restore stops halfway? =
 
@@ -122,11 +123,11 @@ Yes. On a network, super admins back up the whole network. You can also take one
 
 = Can I restore All-in-One WP Migration (.wpress) backups? =
 
-Yes. Choose the .wpress file under **Restore from a file** and restore it like any other backup, or make a .wpress file under **Backup options**. Password-protected .wpress files are not supported yet. SiteFerry is not affiliated with or endorsed by ServMask or All-in-One WP Migration, and contains none of its code; the name is used only to say which files SiteFerry can read and write.
+Yes. Choose the .wpress file under **Restore from a file** and restore it like any other backup, or make a .wpress file under **Options**, next to **Back up now**. Password-protected .wpress files are not supported yet. SiteFerry is not affiliated with or endorsed by ServMask or All-in-One WP Migration, and contains none of its code; the name is used only to say which files SiteFerry can read and write.
 
 = How do I make a staging site? =
 
-Click **Staging (test copy)** on the Backups tab, choose a subfolder name and click **Create the staging copy**. The copy has its own database tables, a STAGING badge, is hidden from search engines and holds back email. Delete it from the same place when you are done.
+Open **Staging (test copy)** on the **Tools** tab, choose a subfolder name and click **Create the staging copy**. The copy has its own database tables, a STAGING badge, is hidden from search engines and holds back email. Delete it from the same place when you are done.
 
 = Can I use WP-CLI? =
 
@@ -164,7 +165,7 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 * **What is sent, and when:** when you connect, your browser signs in at Dropbox (www.dropbox.com) and this site exchanges the sign-in code for access tokens (api.dropboxapi.com). When you (or a schedule you set) send, list, download or delete backups, SiteFerry uses the Dropbox API (api.dropboxapi.com, content.dropboxapi.com) with access to its own app folder only.
 * **Terms and privacy:** Dropbox's [terms of service](https://www.dropbox.com/terms) and [privacy policy](https://www.dropbox.com/privacy).
 
-= Links you paste under "Restore from a file" =
+= Links you paste under "Import from a link" =
 
 * **What and why:** to download a backup you shared from somewhere else, used only when you paste a link and click "Download and check".
 * **What is sent, and when:** this site requests the file at that link, nothing else and nothing about the site. A Google Drive share link is read from drive.usercontent.google.com (see Google's terms and privacy policy above); a Dropbox share link from www.dropbox.com and dl.dropboxusercontent.com (see Dropbox's above); any other link from the address you pasted, under that site's own terms. The link is not stored after the download.
@@ -191,6 +192,12 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 8. After a move or restore, check the site for common problems, with fixes you run with one click.
 
 == Changelog ==
+
+= 0.51.0 =
+* A new design, easier to find your way in: Backups, Automatic, Restore or move, Storage, Tools and History. The top of the page says in one sentence how your site stands, with a light for each place your backups are kept.
+* **Import from Google Drive** in one click: sign in, pick the backup, and it comes straight to your server. Backups SiteFerry can already see in your Drive, also from your other sites, are listed ready to import.
+* Much faster: the page arrives with everything on it, instead of asking the server for each part first. Backups on your storages show at once and are checked again in the background.
+* Browsing a backup, comparing and restoring open on their own, with a way back; you can use the rest of the page while a restore runs.
 
 = 0.50.0 =
 * Restore from a link: under **Restore from a file**, paste a Google Drive or Dropbox share link (shared with "Anyone with the link") or a direct link to a backup file. SiteFerry downloads it in resumable pieces, then shows the restore check as for an upload.

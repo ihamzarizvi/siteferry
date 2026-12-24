@@ -758,4 +758,20 @@ Sf_Test::run(
 	}
 );
 
+Sf_Test::run(
+	'find() lists the backups anywhere in the Drive that SiteFerry can see, newest first, and nothing else',
+	static function () {
+		list( $driver, $transport ) = sf_gdrive( array(), array( 'folder' => 'Site A' ) );
+		sf_consent( $driver, $transport );
+		sf_gsend( $driver, 'a.example-2026-12-01-abcdef123456.tar', 'first' );
+		sf_gsend( $driver, 'notes.txt', 'no backup' );
+		$found = $driver->find();
+		Sf_Test::same( array( 'a.example-2026-12-01-abcdef123456.tar' ), array_column( $found, 'name' ) );
+		Sf_Test::same( 5, $found[0]['size'] );
+		Sf_Test::ok( '' !== $found[0]['id'] && $found[0]['modified'] > 0, 'an id to fetch it with, and its date' );
+		$driver->delete( 'a.example-2026-12-01-abcdef123456.tar' );
+		Sf_Test::same( array(), $driver->find(), 'after deleting it:' );
+	}
+);
+
 exit( Sf_Test::finish( 'test-gdrive' ) );

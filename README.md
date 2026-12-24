@@ -193,7 +193,7 @@ wp siteferry export --changes-only --send=gdrive
 
 ## Automatic scheduled backups
 
-Click **Automatic backups** on the Backups tab (or in the SiteFerry menu) and tick **Back up automatically**: when (daily, weekly or
+Open the **Automatic** tab and turn on **Back up automatically**: when (daily, weekly or
 monthly at a time in your time zone), what to include, which storages to send to, how many to keep
 (newest N, or one a day, week and month), how often to make a full backup, and when to email you.
 **Run it now** starts it straight away.
@@ -237,10 +237,11 @@ wp siteferry import mysite-2026-11-05-1a2b3c4d5e6f.tar --tables=wp_posts,wp_post
 ## How to migrate WordPress to a new host or domain
 
 - **With a backup file**: back up the old site and download it (or send it to a storage both sites
-  can reach). On the new site, choose it under **Restore from a file**. SiteFerry shows
+  can reach). On the new site, choose it under **Restore or move**. SiteFerry shows
   *From → Into* and replaces the old address everywhere.
-- **Straight from server to server**: on the new site open **Move → Receive** and make a key; on
-  the old site open **Move → Send**, paste it, and click **Move this site there**. The backup
+- **Straight from server to server**: on the new site open **Restore or move**, choose **Receive a
+  site here** and make a key; on the old site choose **Send this site to another server** there, paste it, and
+  click **Move this site there**. The backup
   travels encrypted, in checked, resumable chunks, and nothing passes through your computer.
 
 ```bash
@@ -283,7 +284,7 @@ One-click Google and Dropbox sign-in passes through SiteFerry's sign-in service 
 
 ## WordPress staging site
 
-Click **Staging (test copy)** on the Backups tab. SiteFerry copies the site into a subfolder (default
+Open **Staging (test copy)** on the **Tools** tab. SiteFerry copies the site into a subfolder (default
 `/staging/`) with its own database tables, so the live site is never touched. The copy shows a
 red **STAGING** badge, tells search engines not to index it, holds back outgoing email, and has
 no access to your cloud storage. **Delete staging** removes the folder and its tables.
@@ -382,7 +383,7 @@ the key derived by PBKDF2 (600,000 rounds); file names inside are encrypted too.
 
 | | |
 | --- | --- |
-| WordPress | 5.8 or later (tested up to 7.1) |
+| WordPress | 5.8 or later (tested up to 7.2) |
 | PHP | 7.4 or later (tested on 7.4, 8.2 and 8.5) |
 | PHP extensions | zlib for `.tar.gz`; ftp for FTP storage; sodium or OpenSSL for stored keys; OpenSSL for password-protected backups |
 | Database | MySQL or MariaDB |
@@ -428,7 +429,7 @@ restore one post or page with its custom fields and categories. Both come with U
 <details>
 <summary><b>How do I create a WordPress staging site?</b></summary>
 
-Click **Staging (test copy)** on the Backups tab. SiteFerry copies the site into a subfolder with its own
+Open **Staging (test copy)** on the **Tools** tab. SiteFerry copies the site into a subfolder with its own
 tables, hidden from search engines and with email held back. Delete it with one click when you're
 done.
 

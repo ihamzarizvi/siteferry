@@ -150,7 +150,7 @@ final class Admin_Bar {
 		if ( null !== $active ) {
 			return self::summarize( $active->summary(), time() );
 		}
-		foreach ( Job::all( $dir ) as $job ) {
+		foreach ( Job::all( $dir, time() - self::FAILED_FOR - 3600 ) as $job ) { // Older ones are not shown anyway.
 			if ( '' !== (string) $job->option( 'parent', '' ) || $job->option( 'background', false ) ) {
 				continue;
 			}

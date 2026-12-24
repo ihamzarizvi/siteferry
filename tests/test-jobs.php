@@ -216,4 +216,19 @@ Sf_Test::run(
 	}
 );
 
+Sf_Test::run(
+	'jobs written long ago are skipped when only recent ones are asked for',
+	static function () {
+		$dir       = Sf_Test::temp_dir( 'recent' );
+		list( $old ) = Job::create( $dir, 'export', array( 'test.count' ), array() );
+		list( $new ) = Job::create( $dir, 'export', array( 'test.count' ), array() );
+		touch( $dir . '/' . $old->id() . '/job.json', time() - 14400 );
+		clearstatcache();
+		Sf_Test::same( 2, count( Job::all( $dir ) ), 'all of them:' );
+		$recent = Job::all( $dir, time() - 3600 );
+		Sf_Test::same( array( $new->id() ), array_map( static function ( Job $job ) { return $job->id(); }, $recent ), 'recent ones:' );
+		Sf_Test::same( $new->id(), Job::active( $dir )->id(), 'the active job is still found:' );
+	}
+);
+
 exit( Sf_Test::finish( 'test-jobs' ) );

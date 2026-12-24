@@ -1,21 +1,20 @@
 /* SiteFerry admin page. SPDX-License-Identifier: GPL-2.0-or-later */
 
 /*
- * Tokens. Deep sea blue: text in the admin's own near-black, deep navy for the brand (the name,
- * chips, quiet buttons), a clear sea blue for accents (active tab, icons, the route), signal orange
- * only for the ferry and the leg it is on, and the navigation-light pair for outcomes (starboard
- * green: done or connected, port red: failed). The blues sit close to WordPress's own buttons.
- * Type is the admin's system stack; data (file names, sizes, times, addresses) is set in
- * monospace, like a ship's manifest.
+ * Tokens. One deep navy panel at the top of the page carries the character: a chart at night with
+ * a light for every place backups are kept. Everything around it is quiet white in the admin's
+ * own type and the admin's own colour for whatever can be clicked. Green, amber and red only ever
+ * mean good, look at this, and failed; orange is the ferry alone.
  */
 .siteferry {
 	--sf-text: #1d2327;
 	--sf-ink: #12355b;
-	--sf-accent: #1e5fa8;
+	--sf-navy: #0e2a45;
+	--sf-accent: var(--wp-admin-theme-color, #2271b1);
 	--sf-ink-soft: #50575e;
 	--sf-deck: #fff;
-	--sf-fog: #e7f0fa;
-	--sf-rope: #c9d5e3;
+	--sf-fog: #eef2f6;
+	--sf-rope: #d3dae2;
 	--sf-signal: #f97316;
 	--sf-signal-wash: #fff1e6;
 	--sf-starboard: #15803d;
@@ -26,8 +25,9 @@
 	--sf-amber-wash: #fcf4e3;
 	--sf-focus: var(--wp-admin-theme-color, #2271b1);
 	--sf-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-	--sf-radius: 6px;
-	max-width: 1040px;
+	--sf-radius: 8px;
+	--sf-bar: 32px;
+	max-width: 1120px;
 	color: #1d2327;
 }
 
@@ -46,17 +46,17 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
-	gap: 4px 20px;
-	margin: 14px 0 2px;
+	gap: 2px 10px;
+	margin: 14px 0 6px;
 }
 
 .siteferry .sf-mark {
 	display: inline-flex;
 	align-items: center;
-	gap: 10px;
+	gap: 9px;
 	margin: 0;
 	padding: 0;
-	font-size: 24px;
+	font-size: 20px;
 	font-weight: 700;
 	letter-spacing: -0.01em;
 	line-height: 1.3;
@@ -64,14 +64,13 @@
 }
 
 .sf-mark-icon {
-	width: 30px;
-	height: 19px;
+	width: 27px;
+	height: 17px;
 	fill: var(--sf-ink);
 }
 
 /* The maker's credit, next to the name: quiet, but a real link. */
 .siteferry .sf-by {
-	margin-left: -12px;
 	font-size: 12px;
 	color: var(--sf-ink-soft);
 	text-decoration: none;
@@ -83,49 +82,62 @@
 	text-decoration: underline;
 }
 
-.sf-facts {
-	display: flex;
-	flex-wrap: wrap;
-	margin: 0;
-	font-family: var(--sf-mono);
-	font-size: 12px;
+.sf-fact-host {
+	margin-left: auto;
+	font-size: 13px;
 	color: var(--sf-ink-soft);
-}
-
-.sf-fact + .sf-fact::before {
-	content: "\00b7";
-	margin: 0 0.6em;
-	color: var(--sf-rope);
-}
-
-.sf-fact.is-good {
-	color: var(--sf-starboard);
+	overflow-wrap: anywhere;
 }
 
 /* -------------------------------------------------------------------- tabs */
 
+/* The parts of the page stay in reach while it scrolls. */
 .siteferry .sf-tabs {
+	position: sticky;
+	top: var(--sf-bar);
+	z-index: 20;
 	display: flex;
 	gap: 2px;
-	margin: 14px 0 20px;
+	margin: 0 0 18px;
 	padding: 0;
 	border-bottom: 1px solid var(--sf-rope);
+	background: #f0f0f1;
 	overflow-x: auto;
 	overflow-y: hidden;
 	scrollbar-width: none;
 }
 
+.siteferry .sf-tabs::-webkit-scrollbar {
+	display: none;
+}
+
 .siteferry .sf-tabs .nav-tab {
+	display: inline-flex;
 	flex: none;
-	margin: 0 0 -1px;
-	padding: 10px 14px 9px;
+	align-items: center;
+	gap: 6px;
+	float: none;
+	margin: 0;
+	padding: 11px 13px 9px;
 	border: 0;
 	border-bottom: 3px solid transparent;
 	background: none;
 	color: var(--sf-ink-soft);
 	font-size: 14px;
 	font-weight: 500;
-	line-height: 1.4;
+	line-height: 20px;
+	white-space: nowrap;
+}
+
+.siteferry .sf-tabs .nav-tab:first-child {
+	padding-left: 4px;
+}
+
+.siteferry .sf-tabs .dashicons {
+	width: 18px;
+	height: 18px;
+	font-size: 18px;
+	opacity: 0.75;
 }
 
 .siteferry .sf-tabs .nav-tab:hover {
@@ -141,49 +153,144 @@
 	border-bottom-color: var(--sf-accent);
 }
 
+.siteferry .sf-tabs .nav-tab-active .dashicons {
+	color: var(--sf-accent);
+	opacity: 1;
+}
+
 .siteferry .sf-tabs .nav-tab:focus {
 	box-shadow: none;
+	outline: none;
+}
+
+.siteferry .sf-tabs .nav-tab:focus-visible {
 	outline: 2px solid var(--sf-focus);
 	outline-offset: -2px;
 }
 
-.sf-tab-count {
-	display: inline-block;
-	min-width: 1.6em;
-	margin-left: 4px;
-	padding: 0 6px;
+/* Whether automatic backups are on, on their tab. */
+.sf-tab-state {
+	padding: 0 7px;
 	border-radius: 9px;
-	background: var(--sf-fog);
-	font-family: var(--sf-mono);
+	background: #dfe3e8;
+	color: var(--sf-ink-soft);
 	font-size: 11px;
-	font-weight: 500;
+	font-weight: 600;
 	line-height: 18px;
-	text-align: center;
-	vertical-align: 1px;
+}
+
+.sf-tab-state.is-on {
+	background: #cfead8;
+	color: #0f6430;
+}
+
+/* A page's own heading, above its cards. */
+.sf-page-head {
+	margin: 0 0 16px;
+}
+
+.siteferry .sf-page-title {
+	margin: 0 0 4px;
+	padding: 0;
+	font-size: 20px;
+	font-weight: 600;
+	line-height: 1.35;
+	color: var(--sf-text);
+}
+
+.sf-page-head .sf-lead {
+	margin: 0;
+}
+
+/* -------------------------------------------------------------------- tasks */
+
+/* Browsing, comparing and restoring take the place of the tab they were started from. */
+.siteferry.is-task > .siteferry-panel {
+	display: none;
+}
+
+.sf-restore.is-parked {
+	display: none;
+}
+
+.sf-back {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	margin: 0 0 10px -6px;
+	padding: 4px 10px 4px 4px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--sf-accent);
+	font: inherit;
+	font-size: 14px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.sf-back:hover {
+	background: rgba(0, 0, 0, 0.05);
+}
+
+.sf-back:focus-visible,
+.sf-parked:focus-visible {
+	outline: 2px solid var(--sf-focus);
+	outline-offset: 2px;
+}
+
+/* A restore that goes on while the rest of the page is used. */
+.sf-parked {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	margin: 0 0 16px;
+	padding: 12px 16px;
+	border: 1px solid #fdcfa8;
+	border-radius: var(--sf-radius);
+	background: var(--sf-signal-wash);
+	color: #431407;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.sf-parked strong {
+	margin-left: auto;
+	text-decoration: underline;
+}
+
+.sf-parked-dot {
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background: var(--sf-signal);
+	animation: sf-pulse 1.4s ease-in-out infinite;
+}
+
+.sf-parked.is-over .sf-parked-dot {
+	animation: none;
+}
+
+@keyframes sf-pulse {
+	50% {
+		opacity: 0.35;
+	}
 }
 
 /* ------------------------------------------------------------ cards, text */
 
-.sf-stack {
-	display: grid;
-	gap: 16px;
-}
-
 .sf-card {
 	margin: 0 0 16px;
-	padding: 18px 22px;
+	padding: 20px 22px;
 	border: 1px solid var(--sf-rope);
 	border-radius: var(--sf-radius);
 	background: var(--sf-deck);
 }
 
-.sf-stack > .sf-card {
-	margin: 0;
-}
-
 .sf-card-flush {
 	padding: 0;
-	overflow: hidden;
 }
 
 .siteferry .sf-card-title {
@@ -216,10 +323,6 @@
 	flex-wrap: wrap;
 	gap: 8px;
 	margin: 18px 0 0;
-}
-
-.sf-stack > .sf-actions {
-	margin: 0;
 }
 
 .sf-caution {
@@ -284,15 +387,19 @@
 /* ---------------------------------------------------------- notice, banner */
 
 .sf-notice {
+	position: sticky;
+	top: calc(var(--sf-bar) + 52px);
+	z-index: 19;
 	display: flex;
 	align-items: flex-start;
 	gap: 12px;
-	margin: 12px 0;
+	margin: 0 0 16px;
 	padding: 10px 14px;
 	border: 1px solid var(--sf-rope);
 	border-left: 4px solid var(--sf-accent);
 	border-radius: var(--sf-radius);
 	background: var(--sf-deck);
+	box-shadow: 0 4px 14px rgba(14, 42, 69, 0.1);
 }
 
 .sf-notice p {
@@ -328,7 +435,7 @@
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px 16px;
-	margin: 12px 0;
+	margin: 0 0 16px;
 	padding: 12px 16px;
 	border: 1px solid #fdcfa8;
 	border-left: 4px solid var(--sf-signal);
@@ -693,6 +800,7 @@
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);
 	gap: 2px 10px;
+	align-content: start;
 	align-items: start;
 	padding: 12px 14px;
 	border: 1px solid var(--sf-rope);
@@ -723,7 +831,7 @@
 .sf-choice:has(input:checked) {
 	border-color: var(--sf-accent);
 	box-shadow: inset 0 0 0 1px var(--sf-accent);
-	background: #f2f7fd;
+	background: color-mix(in srgb, var(--sf-accent) 5%, #fff);
 }
 
 .sf-choice:has(input:focus-visible) {
@@ -739,90 +847,257 @@
 	margin: 12px 0 0;
 }
 
-/* ------------------------------------------------------------ backups home */
-
-.sf-home-head {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px 20px;
-}
-
-.sf-home-title {
-	min-width: 0;
-}
-
-.siteferry .sf-home .sf-card-title {
-	font-size: 17px;
-}
-
-.sf-home-summary {
-	margin: 2px 0 0;
-	color: var(--sf-ink-soft);
-}
-
-/* The other things to do with backups: one row of equal, outlined buttons. */
-.sf-tools {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-}
+/* ------------------------------------------------------------ the harbour */
 
 /*
- * The boarding bar: "Back up now", what it will make (one pill per choice) and the way to
- * change that. It is the one place on the page with a tinted ground, so the main action and
- * its settings read as one thing.
+ * The top of the Backups page: how the site stands in one sentence, the main button, and on the
+ * right a light for each place backups are kept, as seen from the water at night.
  */
+.sf-harbour {
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(270px, 340px);
+	gap: 0 36px;
+	margin: 0 0 16px;
+	padding: 28px 30px 0;
+	border-radius: 12px;
+	background: var(--sf-navy);
+	color: #dbe6f1;
+	overflow: hidden;
+}
+
+.sf-chart {
+	position: absolute;
+	inset: 0 0 0 auto;
+	width: 70%;
+	height: 100%;
+	fill: none;
+	stroke: #7fb2e0;
+	stroke-width: 1;
+	opacity: 0.16;
+	pointer-events: none;
+}
+
+.sf-harbour > *:not(.sf-chart) {
+	position: relative;
+}
+
+.siteferry .sf-harbour-title {
+	margin: 0;
+	padding: 0;
+	font-size: 26px;
+	font-weight: 600;
+	line-height: 1.25;
+	letter-spacing: -0.015em;
+	color: #fff;
+	text-wrap: balance;
+}
+
+.sf-harbour-lead {
+	margin: 8px 0 0;
+	max-width: 56ch;
+	font-size: 14px;
+	line-height: 1.55;
+	color: #c3d3e3;
+}
+
+.siteferry .sf-harbour-link {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: #fff;
+	font: inherit;
+	font-weight: 600;
+	text-decoration: underline;
+	text-decoration-color: rgba(255, 255, 255, 0.45);
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+
+.siteferry .sf-harbour-link:hover {
+	text-decoration-color: #fff;
+}
+
+.sf-harbour button:focus-visible,
+.siteferry .sf-harbour .button:focus-visible {
+	outline: 2px solid #fff;
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
 .sf-now {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: center;
-	gap: 10px 12px;
-	margin: 16px 0 0;
-	padding: 10px;
-	border: 1px solid var(--sf-rope);
-	border-radius: calc(var(--sf-radius) + 4px);
-	background: var(--sf-fog);
+	gap: 10px;
+	margin: 22px 0 0;
 }
 
 .sf-now-line {
 	display: flex;
-	flex: 1 1 260px;
 	flex-wrap: wrap;
+	gap: 4px 16px;
+	min-height: 20px;
+	margin: 14px 0 24px;
+}
+
+/* The lights: green where the newest backup is, amber where only older ones are, out for none. */
+.sf-lights {
+	display: grid;
+	align-content: start;
+	gap: 2px;
+	margin: 0 -10px 24px 0;
+}
+
+.sf-light {
+	display: grid;
+	grid-template-columns: 22px minmax(0, 1fr);
+	column-gap: 10px;
 	align-items: center;
-	gap: 6px;
-	min-width: 0;
-	margin: 0;
+	padding: 9px 12px;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: #dbe6f1;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.sf-light:hover {
+	background: rgba(255, 255, 255, 0.07);
+}
+
+.sf-light.is-on {
+	background: rgba(255, 255, 255, 0.14);
+}
+
+.sf-lamp {
+	--sf-lamp: #5b7690;
+	grid-row: span 2;
+	justify-self: center;
+	width: 11px;
+	height: 11px;
+	border-radius: 50%;
+	background: var(--sf-lamp);
+}
+
+.sf-light.is-green .sf-lamp {
+	--sf-lamp: #4ade80;
+	box-shadow: 0 0 0 4px rgba(74, 222, 128, 0.18), 0 0 16px 3px rgba(74, 222, 128, 0.45);
+}
+
+.sf-light.is-amber .sf-lamp {
+	--sf-lamp: #fbbf24;
+	box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.16);
+}
+
+.sf-light.is-red .sf-lamp {
+	--sf-lamp: #f87171;
+	box-shadow: 0 0 0 4px rgba(248, 113, 113, 0.2);
+}
+
+.sf-light.is-out .sf-lamp,
+.sf-light.is-empty .sf-lamp {
+	background: none;
+	box-shadow: inset 0 0 0 2px var(--sf-lamp);
+}
+
+.sf-light.is-empty .sf-lamp {
+	border-radius: 50%;
+	box-shadow: none;
+	outline: 2px dashed #7d97b0;
+	outline-offset: -2px;
+}
+
+.sf-light.is-looking .sf-lamp,
+.sf-light.is-asking .sf-lamp {
+	animation: sf-pulse 1.4s ease-in-out infinite;
+}
+
+.sf-light-name {
+	font-weight: 600;
+	color: #fff;
+}
+
+.sf-light-note {
+	font-size: 12px;
+	line-height: 1.4;
+	color: #a9bfd4;
+}
+
+.sf-light.is-red .sf-light-note {
+	color: #fca5a5;
+}
+
+/* Automatic backups: the waterline of the panel. */
+.sf-schedule-line {
+	display: flex;
+	grid-column: 1 / -1;
+	gap: 9px;
+	margin: 0 -30px;
+	padding: 13px 30px;
+	border-top: 1px solid rgba(255, 255, 255, 0.1);
+	background: rgba(0, 0, 0, 0.16);
+	color: #c3d3e3;
+	line-height: 1.5;
+}
+
+.sf-schedule-line strong {
+	color: #fff;
+	font-weight: 600;
+}
+
+.sf-schedule-line .dashicons {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	font-size: 18px;
+	line-height: 20px;
+	color: #7d97b0;
+}
+
+.sf-schedule-line.is-on .dashicons {
+	color: #4ade80;
 }
 
 .sf-pill {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
-	padding: 3px 10px 3px 8px;
-	border: 1px solid var(--sf-rope);
-	border-radius: 999px;
-	background: var(--sf-deck);
-	font-size: 12px;
-	line-height: 18px;
-	color: var(--sf-ink);
+	gap: 5px;
+	font-size: 12.5px;
+	line-height: 20px;
+	color: #c3d3e3;
 	white-space: nowrap;
 }
 
 .sf-pill .dashicons {
-	width: 14px;
-	height: 14px;
-	font-size: 14px;
-	color: var(--sf-accent);
+	width: 15px;
+	height: 15px;
+	font-size: 15px;
+	color: #7fb2e0;
 }
 
 .sf-pill.is-unsaved {
-	padding-left: 10px;
-	border-color: transparent;
-	background: var(--sf-amber-wash);
-	color: var(--sf-amber);
+	color: #fcd34d;
 	font-weight: 600;
+}
+
+/* One corner for every button and field on the page. */
+.siteferry.siteferry .button,
+.siteferry.siteferry input[type="text"],
+.siteferry.siteferry input[type="url"],
+.siteferry.siteferry input[type="search"],
+.siteferry.siteferry input[type="password"],
+.siteferry.siteferry input[type="email"],
+.siteferry.siteferry input[type="number"],
+.siteferry.siteferry input[type="time"],
+.siteferry.siteferry select,
+.siteferry.siteferry textarea {
+	border-radius: 6px;
+}
+
+.sf-review {
+	margin-top: 16px;
 }
 
 /* Every page button: one height, one radius, icon and words side by side. */
@@ -847,56 +1122,128 @@
 }
 
 .siteferry .button.sf-btn-now {
-	min-height: 40px;
-	padding: 0 18px;
-	font-size: 14px;
+	min-height: 44px;
+	padding: 0 22px;
+	border-color: #fff;
+	background: #fff;
+	color: var(--sf-navy);
+	font-size: 15px;
 	font-weight: 600;
 }
 
-/* A state inside a button, such as Schedule's "Off". */
-.sf-btn-state {
-	margin-left: 2px;
-	padding: 1px 7px;
-	border-radius: 999px;
-	background: #f0f0f1;
-	font-size: 11px;
-	font-weight: 600;
-	color: var(--sf-ink-soft);
+.siteferry .button.sf-btn-now:hover,
+.siteferry .button.sf-btn-now:focus {
+	border-color: #e3edf7;
+	background: #e3edf7;
+	color: var(--sf-navy);
 }
 
-.sf-btn-state.is-on {
+.siteferry .button.sf-btn-now:disabled {
+	border-color: transparent !important;
+	background: rgba(255, 255, 255, 0.75) !important;
+	color: var(--sf-navy) !important;
+}
+
+.siteferry .button.sf-btn-ghost {
+	min-height: 44px;
+	border-color: rgba(255, 255, 255, 0.35);
+	background: transparent;
+	color: #fff;
+}
+
+.siteferry .button.sf-btn-ghost:hover,
+.siteferry .button.sf-btn-ghost:focus {
+	border-color: #fff;
+	background: rgba(255, 255, 255, 0.08);
+	color: #fff;
+}
+
+/* ------------------------------------------------------------ Backup options: a sheet */
+
+.sf-dialog.sf-sheet {
+	inset: 0 0 0 auto;
+	width: min(620px, 100vw);
+	max-width: none;
+	height: 100%;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	box-shadow: -12px 0 40px rgba(14, 42, 69, 0.25);
+}
+
+.sf-sheet[open] {
+	animation: sf-sheet-in 0.18s ease-out;
+}
+
+@keyframes sf-sheet-in {
+	from {
+		transform: translateX(40px);
+		opacity: 0;
+	}
+}
+
+.sf-sheet-form {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.sf-sheet-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 20px 24px 14px;
+	border-bottom: 1px solid var(--sf-rope);
+}
+
+.siteferry .sf-sheet-head .sf-card-title {
+	font-size: 18px;
+}
+
+.sf-sheet-head .sf-notice-close {
+	padding: 4px 8px;
+	font-size: 22px;
+}
+
+.sf-sheet-body {
+	flex: 1;
+	min-height: 0;
+	padding: 4px 24px 24px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.sf-sheet .sf-drawer-actions {
+	margin: 0;
+	padding: 14px 24px;
+	border-top: 1px solid var(--sf-rope);
+	background: var(--sf-deck);
+}
+
+.sf-sheet .sf-drawer-actions .description {
+	flex-basis: 100%;
+	font-size: 12px;
+}
+
+.sf-sheet-message {
+	margin: 0;
+	padding: 10px 24px;
+	background: var(--sf-port-wash);
+	color: var(--sf-port);
+	font-weight: 500;
+}
+
+.sf-sheet-message.is-good {
 	background: var(--sf-starboard-wash);
 	color: var(--sf-starboard);
-}
-
-.siteferry .sf-tools .button.is-open,
-.siteferry .sf-now .button.is-open {
-	border-color: var(--sf-ink);
-	color: var(--sf-ink);
-	background: var(--sf-fog);
-}
-
-.sf-drawer {
-	margin: 18px 0 0;
-	padding: 16px 0 0;
-	border-top: 1px solid var(--sf-fog);
 }
 
 .sf-drawer-note {
 	margin: 0 0 4px;
 	color: var(--sf-ink-soft);
-}
-
-.siteferry .sf-drawer-title {
-	margin: 0 0 4px;
-	font-size: 15px;
-	font-weight: 600;
-	color: var(--sf-text);
-}
-
-/* Close sits apart from the actions that do something. */
-.siteferry .sf-drawer-actions .sf-push {
-	margin-left: auto;
 }
 
 .sf-drawer-foot {
@@ -931,10 +1278,6 @@
 
 .sf-progress-close {
 	margin-left: 8px;
-}
-
-.sf-drawer > .sf-sub:first-of-type {
-	margin-top: 14px;
 }
 
 .sf-download-ready {
@@ -975,7 +1318,7 @@
 }
 
 .sf-undo {
-	margin: 16px 0 0;
+	margin: 0 0 16px;
 	padding: 14px 18px;
 	border: 1px solid var(--sf-rope);
 	border-left: 4px solid var(--sf-accent);
@@ -993,53 +1336,182 @@
 
 /* ------------------------------------------------------------ schedule */
 
-.sf-schedule-line {
+.sf-schedule {
+	padding-bottom: 8px;
+}
+
+/* The switch for all of it, with the next and the last backup under it. */
+.sf-auto {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px 4px;
-	margin: 12px 0 0;
+	justify-content: space-between;
+	gap: 14px 24px;
+}
+
+.sf-toggle {
+	display: grid;
+	flex: 1 1 320px;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	gap: 14px;
+	cursor: pointer;
+}
+
+.siteferry .sf-toggle input {
+	position: absolute;
+	width: 44px;
+	height: 24px;
+	margin: 0;
+	opacity: 0;
+}
+
+.sf-toggle-track {
+	position: relative;
+	width: 44px;
+	height: 24px;
+	border-radius: 12px;
+	background: #8c8f94;
+	transition: background 0.15s ease;
+}
+
+.sf-toggle-track::after {
+	content: "";
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: #fff;
+	transition: transform 0.15s ease;
+}
+
+.sf-toggle input:checked + .sf-toggle-track {
+	background: var(--sf-starboard);
+}
+
+.sf-toggle input:checked + .sf-toggle-track::after {
+	transform: translateX(20px);
+}
+
+.sf-toggle input:focus-visible + .sf-toggle-track {
+	outline: 2px solid var(--sf-focus);
+	outline-offset: 2px;
+}
+
+.sf-toggle-text {
+	display: grid;
+	gap: 2px;
 	color: var(--sf-ink-soft);
 }
 
-.sf-schedule-line .sf-chip {
-	margin-right: 4px;
+.sf-toggle-text strong {
+	font-size: 16px;
+	font-weight: 600;
+	color: var(--sf-text);
 }
 
-/* What "Back up now" makes; the schedule line follows it closely. */
-.sf-now-line + .sf-schedule-line {
-	margin-top: 6px;
+.siteferry .sf-schedule .sf-before-risky {
+	margin-top: 16px;
 }
 
-.sf-schedule-line .button {
-	margin-left: 4px;
+/* A card that opens: the parts most people never change. */
+.siteferry .sf-fold {
+	padding: 0;
 }
 
-.sf-schedule-last {
-	flex-basis: 100%;
-	font-size: 12px;
+.sf-fold > summary {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 1px 14px;
+	padding: 16px 22px;
+	border-radius: var(--sf-radius);
+	list-style: none;
+	cursor: pointer;
 }
 
-/* How safe the scheduled backups are, and the one step that would help most. */
-.sf-protect {
+.sf-fold > summary::-webkit-details-marker {
+	display: none;
+}
+
+.sf-fold > summary:focus-visible {
+	outline: 2px solid var(--sf-focus);
+	outline-offset: 2px;
+}
+
+.siteferry .sf-fold > summary .sf-card-title {
+	margin: 0;
+}
+
+.sf-fold-note {
+	grid-row: 2;
+	color: var(--sf-ink-soft);
+}
+
+.sf-fold > summary::after {
+	content: "";
+	grid-row: 1 / span 2;
+	grid-column: 2;
+	width: 7px;
+	height: 7px;
+	margin: 0 2px 3px 0;
+	border-right: 2px solid var(--sf-ink-soft);
+	border-bottom: 2px solid var(--sf-ink-soft);
+	transform: rotate(45deg);
+}
+
+.sf-fold[open] > summary::after {
+	margin: 3px 2px 0 0;
+	transform: rotate(-135deg);
+}
+
+.sf-fold-body {
+	padding: 4px 22px 22px;
+	border-top: 1px solid var(--sf-fog);
+}
+
+/* Save: always in reach, and only there to be pressed when something changed. */
+.sf-savebar {
+	position: sticky;
+	bottom: 0;
+	z-index: 15;
 	display: flex;
-	flex-basis: 100%;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 8px;
-	font-size: 12px;
+	justify-content: flex-end;
+	gap: 8px 10px;
+	margin: 16px 0 0;
+	padding: 12px 22px;
+	border: 1px solid var(--sf-rope);
+	border-radius: var(--sf-radius);
+	background: var(--sf-deck);
 }
 
-.siteferry .sf-protect .sf-chip {
-	margin-right: 0;
+.sf-savebar.is-dirty {
+	bottom: 10px;
+	border-color: var(--sf-ink-soft);
+	box-shadow: 0 6px 24px rgba(14, 42, 69, 0.2);
 }
 
-.siteferry .sf-protect .sf-protect-action {
-	font-size: 12px;
+/* Nothing to save: only a quiet line. */
+.sf-savebar:not(.is-dirty) {
+	position: static;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--sf-ink-soft);
 }
 
-.sf-schedule-last.is-bad {
-	color: var(--sf-port);
+.sf-savebar-text {
+	flex: 1 1 200px;
+	font-weight: 500;
+}
+
+.siteferry .sf-savebar .button {
+	min-height: 36px;
+	padding: 0 18px;
 }
 
 .sf-switch {
@@ -1096,21 +1568,6 @@
 #siteferry-schedule-keep-local,
 #siteferry-schedule-no-storage {
 	margin: 12px 0 0;
-}
-
-.sf-before-updates {
-	margin: 18px 0 0;
-	padding-top: 4px;
-	border-top: 1px solid var(--sf-fog);
-}
-
-.sf-schedule-status {
-	margin: 16px 0 0;
-	color: var(--sf-ink-soft);
-}
-
-.sf-schedule-status:empty {
-	display: none;
 }
 
 #siteferry-schedule-result {
@@ -1209,15 +1666,28 @@
 	background: #f6f9fd;
 }
 
-/* --------------------------------------------------- the backups table */
+/* --------------------------------------------------- the list of backups */
 
-/* One grid for the column headings and every row: icon, backup, stored on, size, actions. */
-.sf-columns,
+/* A backup, where its copies are, its size, and what can be done with it. */
 .sf-list .sf-row.sf-backup {
 	display: grid;
-	grid-template-columns: 36px minmax(0, 1fr) minmax(104px, 160px) 150px 72px 132px;
+	grid-template-columns: minmax(0, 1fr) minmax(120px, 250px) 76px 142px;
 	align-items: center;
 	gap: 0 18px;
+	padding: 10px 20px;
+}
+
+.sf-group {
+	margin: 0;
+	padding: 14px 20px 5px;
+	border-bottom: 1px solid var(--sf-fog);
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--sf-ink-soft);
+}
+
+.sf-group::first-letter {
+	text-transform: uppercase;
 }
 
 .sf-backup .sf-row-actions {
@@ -1227,46 +1697,8 @@
 /* While its name, note and tags are edited, a row is a plain block. */
 .sf-list .sf-row.sf-backup.is-editing {
 	display: block;
-	padding: 14px 20px 14px 74px;
-	background: var(--sf-fog);
-}
-
-.sf-columns {
-	padding: 8px 20px;
-	border-bottom: 1px solid var(--sf-rope);
-	background: #f6f9fd;
-	font-size: 11px;
-	font-weight: 600;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
-	color: var(--sf-ink-soft);
-}
-
-.sf-list .sf-backup {
 	padding: 14px 20px;
-}
-
-.sf-backup-icon.dashicons {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	align-self: start;
-	width: 36px;
-	height: 36px;
-	border-radius: 50%;
 	background: var(--sf-fog);
-	color: var(--sf-accent);
-	font-size: 18px;
-}
-
-.sf-backup.is-foreign .sf-backup-icon {
-	background: var(--sf-amber-wash);
-	color: var(--sf-amber);
-}
-
-.sf-backup.is-broken .sf-backup-icon {
-	background: var(--sf-port-wash);
-	color: var(--sf-port);
 }
 
 .sf-backup-main {
@@ -1277,7 +1709,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 8px;
+	gap: 3px 7px;
 }
 
 .sf-backup-headline .sf-row-title {
@@ -1285,11 +1717,7 @@
 }
 
 .sf-backup .sf-row-meta {
-	margin-top: 2px;
-}
-
-.sf-backup .sf-badges {
-	margin-top: 8px;
+	margin-top: 1px;
 }
 
 .sf-backup-where {
@@ -1298,50 +1726,138 @@
 	gap: 4px;
 }
 
-.sf-backup-format {
-	display: grid;
-	gap: 1px;
-	min-width: 0;
-}
-
-.sf-format-name {
-	justify-self: start;
-	padding: 0 7px;
-	border-radius: 4px;
-	background: var(--sf-fog);
-	color: var(--sf-ink);
-	font-family: var(--sf-mono);
-	font-size: 11.5px;
-	line-height: 18px;
-}
-
-.sf-backup-format.is-wpress .sf-format-name {
-	background: #efeaf8;
-	color: #4f3a85;
-}
-
-.sf-format-note {
-	font-size: 11.5px;
-	color: var(--sf-ink-soft);
-	overflow-wrap: anywhere;
-}
-
 .sf-backup-size {
-	font-family: var(--sf-mono);
-	font-size: 12px;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
 	color: var(--sf-text);
 	text-align: right;
 	white-space: nowrap;
 }
 
-.sf-columns .sf-backup-size {
-	font-family: inherit;
-	font-size: inherit;
-	color: inherit;
-}
-
 .sf-narrow-only {
 	display: none;
+}
+
+.sf-menu-name {
+	display: block;
+	max-width: 300px;
+	padding: 6px 12px 8px;
+	border-bottom: 1px solid var(--sf-fog);
+	font-family: var(--sf-mono);
+	font-size: 11px;
+	line-height: 1.45;
+	color: var(--sf-ink-soft);
+	overflow-wrap: anywhere;
+}
+
+.sf-menu-list.is-up {
+	top: auto;
+	bottom: calc(100% + 4px);
+}
+
+.sf-more-rows {
+	margin: 0;
+	padding: 12px 20px;
+	border-top: 1px solid var(--sf-fog);
+	text-align: center;
+}
+
+/* ------------------------------------------------------------- Restore or move */
+
+.sf-sources {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 16px;
+	margin: 0 0 16px;
+}
+
+.sf-sources > .sf-card {
+	margin: 0;
+}
+
+.sf-source {
+	display: flex;
+	flex-direction: column;
+}
+
+/* The file card is as tall as the two others together. */
+.sf-source-file {
+	grid-row: span 2;
+}
+
+.siteferry .sf-source .sf-card-title {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	font-size: 16px;
+}
+
+.sf-source .sf-card-title .dashicons {
+	color: var(--sf-accent);
+}
+
+.sf-source-note {
+	margin: 0 0 14px;
+	color: var(--sf-ink-soft);
+}
+
+.siteferry .sf-source-file .sf-drop {
+	flex: 1;
+	align-content: center;
+	margin-top: 8px;
+}
+
+.sf-source .sf-actions {
+	margin: auto 0 0;
+}
+
+.sf-source .sf-row-error {
+	margin-top: 10px;
+	font-size: 13px;
+}
+
+/* Backups already seen in the Drive: one click each. */
+.sf-found {
+	margin: 0 0 14px;
+	border: 1px solid var(--sf-rope);
+	border-radius: var(--sf-radius);
+}
+
+.sf-found li {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 0 12px;
+	margin: 0;
+	padding: 8px 8px 8px 12px;
+	border-bottom: 1px solid var(--sf-fog);
+}
+
+.sf-found li:last-child {
+	border-bottom: 0;
+}
+
+.sf-found .button {
+	grid-row: 1 / span 2;
+	grid-column: 2;
+}
+
+.sf-found-name {
+	overflow: hidden;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sf-found-meta,
+.sf-found-wait {
+	font-size: 12px;
+	color: var(--sf-ink-soft);
+}
+
+.sf-found li.sf-found-more,
+.sf-found li.sf-found-wait {
+	display: block;
 }
 
 /* ------------------------------------------------------------- buttons */
@@ -1412,40 +1928,7 @@
 	margin-top: 4px;
 }
 
-.sf-help {
-	margin: 0 0 16px;
-	padding: 12px 18px;
-	border: 1px dashed var(--sf-rope);
-	border-radius: var(--sf-radius);
-}
-
-.sf-help summary {
-	cursor: pointer;
-	font-weight: 600;
-	color: var(--sf-text);
-}
-
-.sf-help ol,
-.sf-help ul,
-.sf-help p {
-	margin: 10px 0 0 20px;
-	color: var(--sf-ink-soft);
-}
-
-.sf-help ul {
-	list-style: disc;
-}
-
-.sf-help li {
-	margin-bottom: 6px;
-}
-
 /* --------------------------------------------------------------- restore */
-
-.sf-restore {
-	border-color: var(--sf-ink-soft);
-	box-shadow: inset 4px 0 0 var(--sf-accent);
-}
 
 .sf-restore:focus {
 	outline: none;
@@ -1484,11 +1967,6 @@
 }
 
 /* ---------------------------------------------------------- look inside */
-
-.sf-contents {
-	border-color: var(--sf-ink-soft);
-	box-shadow: inset 4px 0 0 var(--sf-ink);
-}
 
 .sf-contents:focus {
 	outline: none;
@@ -1724,24 +2202,11 @@
 }
 
 /* "Or restore from a link" and "Choose from Google Drive" under the drop zone. */
-.sf-from-link {
-	display: grid;
-	gap: 14px;
-	margin-top: 16px;
-	padding-top: 14px;
-	border-top: 1px solid var(--sf-rope);
-}
 
-.sf-link-form,
-.sf-drive-pick {
+.sf-link-form {
 	display: grid;
 	gap: 6px;
 	margin: 0;
-}
-
-.sf-link-label {
-	font-weight: 600;
-	color: var(--sf-text);
 }
 
 .sf-link-row {
@@ -1757,14 +2222,9 @@
 	max-width: 640px;
 }
 
-.sf-link-form .description,
-.sf-drive-pick .description {
+.sf-link-form .description {
 	margin: 0;
 	max-width: 72ch;
-}
-
-.sf-drive-pick .button {
-	justify-self: start;
 }
 
 /* An unfinished upload per line, with its Discard link. */
@@ -1869,22 +2329,19 @@
 .sf-list-head {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: baseline;
+	align-items: center;
 	justify-content: space-between;
 	gap: 6px 16px;
 	padding: 14px 20px;
-	border-bottom: 1px solid var(--sf-rope);
-	background: #f6f9fd;
+	border-bottom: 1px solid var(--sf-fog);
 }
 
 .sf-list-head .sf-card-title {
 	margin: 0;
 }
 
-.sf-list-summary,
-.sf-list-where {
-	font-family: var(--sf-mono);
-	font-size: 12px;
+.sf-list-summary {
+	font-size: 13px;
 	color: var(--sf-ink-soft);
 	overflow-wrap: anywhere;
 }
@@ -1916,7 +2373,7 @@
 }
 
 .sf-row:hover {
-	background: #f9fbfe;
+	background: #f8fafc;
 }
 
 .sf-row-title {
@@ -1940,17 +2397,6 @@
 	margin: 4px 0 0;
 	font-size: 12px;
 	color: var(--sf-port);
-}
-
-.sf-badges {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-	margin-top: 6px;
-}
-
-.sf-badges:empty {
-	display: none;
 }
 
 .sf-badge {
@@ -2152,14 +2598,14 @@
 
 /* Jobs */
 .sf-job {
-	grid-template-columns: max-content minmax(0, 1fr) auto;
+	grid-template-columns: 150px minmax(0, 1fr) auto;
 	align-items: start;
 }
 
 .sf-job-when {
-	padding-top: 1px;
-	font-family: var(--sf-mono);
+	padding-top: 2px;
 	font-size: 12px;
+	font-variant-numeric: tabular-nums;
 	color: var(--sf-ink-soft);
 	white-space: nowrap;
 }
@@ -2241,10 +2687,6 @@
 	border: 1px solid var(--sf-rope);
 	border-radius: var(--sf-radius);
 	background: var(--sf-deck);
-}
-
-.sf-dest[open] {
-	border-color: var(--sf-ink-soft);
 }
 
 .sf-dest-head {
@@ -2474,91 +2916,116 @@ details.sf-dest[open] > .sf-dest-head::after {
 		margin-left: 0;
 	}
 
-	/* Phones: the tools share a row; the boarding bar stacks, its main button full width. */
-	/* The main action comes first: title, the boarding bar, then the other tools. */
-	.sf-home {
-		display: flex;
-		flex-direction: column;
+	.siteferry {
+		--sf-bar: 46px;
 	}
 
-	.sf-home > * {
-		order: 4;
+	/* Words only, so more of the tabs fit. */
+	.siteferry .sf-tabs .dashicons {
+		display: none;
 	}
 
-	.sf-home-head {
-		display: contents;
+	.siteferry .sf-tabs .nav-tab {
+		padding: 12px 10px 10px;
 	}
 
-	.sf-home-title {
-		order: 1;
+	.sf-harbour {
+		grid-template-columns: minmax(0, 1fr);
+		padding: 22px 18px 0;
 	}
 
-	.sf-now {
-		order: 2;
-	}
-
-	.sf-tools {
-		order: 3;
-		margin-top: 12px;
-	}
-
-	.sf-tools {
-		width: 100%;
-	}
-
-	.siteferry .sf-tools .button.sf-btn {
-		flex: 1 1 30%;
-		padding: 0 8px;
-	}
-
-	.siteferry .sf-now .button.sf-btn {
-		width: 100%;
+	.siteferry .sf-harbour-title {
+		font-size: 22px;
 	}
 
 	.sf-now-line {
-		flex-basis: 100%;
-		order: 2;
+		margin-bottom: 14px;
 	}
 
-	.siteferry .sf-now #siteferry-options-toggle {
-		order: 3;
+	.siteferry .sf-now .button.sf-btn-now {
+		flex: 1 1 auto;
 	}
 
-	.sf-menu-list {
-		right: auto;
-		left: 0;
+	.sf-lights {
+		margin: 0 -10px 14px;
+	}
+
+	.sf-light {
+		min-height: 44px;
+	}
+
+	.sf-schedule-line {
+		margin: 0 -18px;
+		padding: 13px 18px;
+	}
+
+	.sf-sources {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.sf-source-file {
+		grid-row: auto;
+	}
+
+	.sf-group {
+		padding: 14px 16px 5px;
+	}
+
+	/* On a phone the count sits under the title, the buttons at the end of that line. */
+	.sf-list-head .sf-list-tools {
+		display: flex;
+		width: 100%;
+	}
+
+	.sf-list-head .sf-list-summary {
+		flex: 1 1 0;
+	}
+
+	.siteferry .sf-fold {
+		padding: 0;
+	}
+
+	.sf-fold > summary {
+		padding: 14px 16px;
+	}
+
+	.sf-fold-body {
+		padding: 4px 16px 16px;
+	}
+
+	.sf-savebar {
+		padding: 12px 16px;
+	}
+
+	.sf-sheet-head,
+	.sf-sheet-body,
+	.sf-sheet .sf-drawer-actions,
+	.sf-sheet-message {
+		padding-right: 16px;
+		padding-left: 16px;
 	}
 
 	.sf-filter {
 		padding: 10px 16px;
 	}
 
-	.sf-columns {
-		display: none !important;
-	}
-
+	/* A backup on a phone: what it is, where it is, and its buttons at the end of that line. */
 	.sf-list .sf-row.sf-backup {
-		grid-template-columns: 36px minmax(0, 1fr);
-		gap: 10px 12px;
-		padding: 14px 16px;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 8px 12px;
+		padding: 12px 16px;
 	}
 
-	.sf-backup-where,
-	.sf-backup .sf-row-actions {
-		grid-column: 2;
+	.sf-backup-main {
+		grid-column: 1 / -1;
 	}
 
-	.sf-backup-size,
-	.sf-backup-format {
+	.sf-backup-size {
 		display: none;
 	}
 
 	.sf-narrow-only {
 		display: inline;
-	}
-
-	.siteferry .sf-backup .sf-row-actions {
-		justify-content: flex-start;
 	}
 
 	.sf-list .sf-row.sf-backup.is-editing {
@@ -2582,8 +3049,16 @@ details.sf-dest[open] > .sf-dest-head::after {
 		transition: none;
 	}
 
-	.sf-progress.is-running .sf-ferry svg {
-		animation: none;
+	.sf-progress.is-running .sf-ferry svg,
+	.sf-parked-dot,
+	.sf-light .sf-lamp,
+	.sf-sheet[open] {
+		animation: none !important;
+	}
+
+	.sf-toggle-track,
+	.sf-toggle-track::after {
+		transition: none;
 	}
 }
 
@@ -3414,13 +3889,19 @@ details.sf-dest[open] > .sf-dest-head::after {
 
 /* ------------------------------------------------- Timeline */
 
-.siteferry .sf-timeline-wrap {
-	padding: 6px 18px 0;
+.siteferry #siteferry-timeline-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
 }
 
-.siteferry .sf-timeline-toggle .dashicons {
+.siteferry #siteferry-timeline-toggle .dashicons {
+	margin: 0;
+	vertical-align: baseline;
+	width: 16px;
+	height: 16px;
 	font-size: 16px;
-	vertical-align: text-bottom;
+	line-height: 1;
 }
 
 .siteferry .sf-timeline {
@@ -3619,18 +4100,26 @@ details.sf-dest[open] > .sf-dest-head::after {
 	margin: 0 0 8px;
 }
 
-.siteferry .sf-pill.is-ready {
+/* On white, a state is a small label. */
+.siteferry .sf-staging-state .sf-pill {
+	padding: 1px 9px;
+	border-radius: 10px;
+	background: var(--sf-fog);
+	color: var(--sf-ink-soft);
+}
+
+.siteferry .sf-staging-state .sf-pill.is-ready {
 	background: var(--sf-starboard-wash);
 	color: var(--sf-starboard);
 }
 
-.siteferry .sf-pill.is-failed {
+.siteferry .sf-staging-state .sf-pill.is-failed {
 	background: var(--sf-port-wash);
 	color: var(--sf-port);
 }
 
-.siteferry .sf-pill.is-building,
-.siteferry .sf-pill.is-deleting {
+.siteferry .sf-staging-state .sf-pill.is-building,
+.siteferry .sf-staging-state .sf-pill.is-deleting {
 	background: var(--sf-amber-wash);
 	color: var(--sf-amber);
 }
@@ -3716,10 +4205,6 @@ details.sf-dest[open] > .sf-dest-head::after {
 	color: var(--sf-ink-soft);
 }
 
-.siteferry .sf-pill.is-forecast {
-	background: var(--sf-fog);
-	color: var(--sf-ink);
-}
 /* ------------------------------------------------- 3-2-1 meter */
 
 .siteferry .sf-meter {
@@ -3791,16 +4276,6 @@ details.sf-dest[open] > .sf-dest-head::after {
 	color: var(--sf-ink-soft);
 }
 
-.siteferry .sf-chip-button {
-	border: 0;
-	cursor: pointer;
-	font: inherit;
-}
-
-.siteferry .sf-chip-button:focus-visible {
-	outline: 2px solid var(--sf-focus);
-	outline-offset: 2px;
-}
 /* ------------------------------------------------- Weekly re-check */
 
 .siteferry .sf-check-when {
@@ -3872,8 +4347,11 @@ details.sf-dest[open] > .sf-dest-head::after {
 
 /* The question after a few backups or a first restore (Review). */
 .siteferry .sf-reminder.sf-review {
-	border-left-color: var(--sf-signal);
-	background: var(--sf-signal-wash);
+	margin: 16px 0 0;
+	padding: 14px 20px;
+	border: 1px solid var(--sf-rope);
+	border-radius: var(--sf-radius);
+	background: var(--sf-deck);
 }
 
 .siteferry .sf-reminder.sf-review .sf-actions {
@@ -3906,11 +4384,12 @@ details.sf-dest[open] > .sf-dest-head::after {
 /* ------------------------------------------------- What a role may not do (Caps) */
 
 .siteferry.sf-no-backup .sf-now,
-.siteferry.sf-no-backup #siteferry-upload-toggle,
-.siteferry.sf-no-settings #siteferry-schedule-toggle,
-.siteferry.sf-no-settings #siteferry-move-toggle,
-.siteferry.sf-no-settings #siteferry-staging-toggle,
-.siteferry.sf-no-settings #siteferry-access-toggle,
+.siteferry.sf-no-backup .sf-now-line,
+.siteferry.sf-no-backup #siteferry-upload,
+.siteferry.sf-no-restore [data-needs=restore],
+.siteferry.sf-no-settings [data-needs=settings],
+.siteferry.sf-no-settings #siteferry-staging,
+.siteferry.sf-no-settings #siteferry-access,
 .siteferry.sf-no-settings .siteferry-storage-form .sf-form-actions,
 .siteferry.sf-no-settings .siteferry-storage-form [data-role=connect],
 .siteferry.sf-no-settings .siteferry-storage-form [data-role=disconnect] {
@@ -4048,4 +4527,11 @@ details.sf-dest[open] > .sf-dest-head::after {
 
 .sf-checklist-card {
 	border-left-color: var(--sf-amber);
+}
+
+/* The admin bar scrolls away on small phones, so the tabs stick to the very top. */
+@media (max-width: 600px) {
+	.siteferry {
+		--sf-bar: 0px;
+	}
 }

@@ -87,18 +87,36 @@
 		__( 'Friday', 'siteferry' ),
 		__( 'Saturday', 'siteferry' ),
 	];
-	const TABS = [ 'backups', 'storage', 'activity' ];
-	// Older links to the page still land somewhere sensible; #history is the History tab.
-	const OLD_TABS = { export: 'backups', import: 'backups', log: 'activity', history: 'activity' };
-	// Drawers of the Backups tab a link can open, such as #schedule from the WordPress menu.
-	const DRAWER_LINKS = { schedule: 'schedule', move: 'move', upload: 'upload', import: 'upload', staging: 'staging', checklist: 'checklist', access: 'access', options: 'options' };
+	// Older links to the page still land on the right part of it.
+	const OLD_TABS = {
+		export: 'backups',
+		options: 'backups',
+		import: 'restore',
+		upload: 'restore',
+		move: 'restore',
+		drive: 'restore',
+		staging: 'tools',
+		checklist: 'tools',
+		access: 'tools',
+		log: 'activity',
+		history: 'activity',
+	};
+	const FRESH_FOR = 60; // Seconds a list of backups is taken as up to date.
+	const ROWS_FIRST = 20; // Rows shown before "Show all".
+	/** What came with the page (Rest::first_view()), so nothing has to be asked for first. */
+	const first = cfg.first || {};
+	let currentTab = '';
+	let listedAt = 0; // When the backups were last asked for.
+	let showAllRows = false;
+	let parked = false; // A running restore put aside to use the rest of the page.
+	let taskScroll = 0;
 	let importJob = null;
 	let destinations = [];
 	let localBackups = null;
 	let remote = {};
 	let labels = {};
 	let checks = {};
-	let filter = { text: '', tag: '' };
+	let filter = { text: '', tag: '', place: '' };
 	let editing = '';
 	let restore = null;
 	let noticeTimer = null;
@@ -305,6 +323,14 @@
 			el( 'button', { type: 'button', class: 'sf-notice-close', 'aria-label': __( 'Dismiss this message', 'siteferry' ), text: '×', onclick: () => ( box.hidden = true ) } )
 		);
 		box.hidden = false;
+		const sheet = $( 'siteferry-options' );
+		if ( sheet && sheet.open ) {
+			// The page is behind the sheet: say it there too.
+			const line = $( 'siteferry-options-message' );
+			line.textContent = message;
+			line.className = 'sf-sheet-message' + ( type === 'success' ? ' is-good' : '' );
+			line.hidden = false;
+		}
 		clearTimeout( noticeTimer );
 		if ( type === 'success' ) {
 			noticeTimer = setTimeout( () => ( box.hidden = true ), 8000 );
@@ -1012,7 +1038,7 @@
 							r.moved.to
 						),
 					} ),
-					el( 'p', { text: __( 'To finish, open SiteFerry there and click "Move it here" under "Move a site".', 'siteferry' ) } ),
+					el( 'p', { text: __( 'To finish, open SiteFerry there and click "Move it here" under "Restore or move".', 'siteferry' ) } ),
 					el( 'p', { class: 'sf-actions' }, [
 						el( 'a', {
 							class: 'button button-primary',
@@ -1367,9 +1393,9 @@
 
 	// ------------------------------------------------------------ storage
 
-	async function loadDestinations() {
+	async function loadDestinations( given ) {
 		try {
-			destinations = await api( 'GET', 'storage' );
+			destinations = given || ( await api( 'GET', 'storage' ) );
 		} catch ( error ) {
 			destinations = [];
 			notice(
@@ -1383,46 +1409,17 @@
 		}
 		destinationsLoaded = true;
 		renderSendOptions();
-		renderFromLink();
+		renderDrive();
 		if ( schedule ) {
 			renderScheduleWhere( false );
 			renderScheduleLine();
 		}
 		document.querySelectorAll( '.siteferry-storage-form' ).forEach( ( form ) => fillStorageForm( form ) );
-		updateFacts();
 		return destinations.filter( ( d ) => d.ready );
 	}
 
 	function destination( id ) {
 		return destinations.find( ( d ) => d.id === id ) || null;
-	}
-
-	/** The header line: this site, its backups and where they can go. */
-	function updateFacts() {
-		if ( localBackups ) {
-			const total = localBackups.reduce( ( sum, b ) => sum + ( b.size || 0 ), 0 );
-			const facts = $( 'siteferry-facts-backups' );
-			facts.textContent = localBackups.length
-				? sprintf(
-						/* translators: 1: number of backups, 2: total size such as 12 MB */
-						_n( '%1$d backup here, %2$s', '%1$d backups here, %2$s', localBackups.length, 'siteferry' ),
-						localBackups.length,
-						bytes( total )
-				  )
-				: __( 'No backups here yet', 'siteferry' );
-			facts.hidden = false;
-		}
-		const ready = destinations.filter( ( d ) => d.ready );
-		const storage = $( 'siteferry-facts-storage' );
-		storage.textContent = ready.length
-			? sprintf(
-					/* translators: %s: comma-separated names of the storages, such as Dropbox, Amazon S3 */
-					__( 'Storage: %s', 'siteferry' ),
-					ready.map( ( d ) => d.short ).join( ', ' )
-			  )
-			: __( 'No storage set up', 'siteferry' );
-		storage.classList.toggle( 'is-good', ready.length > 0 );
-		storage.hidden = false;
 	}
 
 	/**
@@ -1585,24 +1582,25 @@
 		form.querySelector( '[data-role=pick-note]' ).hidden = connected;
 	}
 
-	/** The picker is opened again after Google sends the browser back (kept for this tab only). */
-	const PICK_AFTER_SIGN_IN = 'siteferry-pick-after-sign-in';
+	/** What signing in to Google was for, picked up when Google sends the browser back (this tab only). */
+	const AFTER_SIGN_IN = 'siteferry-after-sign-in';
 
-	function rememberPickAfterSignIn( on ) {
+	/** Remembers it: 'folder' (choose where backups go), 'import' (choose a backup) or '' (nothing). */
+	function rememberAfterSignIn( what ) {
 		try {
-			if ( on ) {
-				window.sessionStorage.setItem( PICK_AFTER_SIGN_IN, '1' );
+			if ( what ) {
+				window.sessionStorage.setItem( AFTER_SIGN_IN, what );
 			} else {
-				window.sessionStorage.removeItem( PICK_AFTER_SIGN_IN );
+				window.sessionStorage.removeItem( AFTER_SIGN_IN );
 			}
-		} catch ( e ) {} // Storage blocked: the folder can still be chosen with the button afterwards.
+		} catch ( e ) {} // Storage blocked: the button works again after signing in.
 	}
 
-	function pickAfterSignIn() {
+	function afterSignIn() {
 		try {
-			return '1' === window.sessionStorage.getItem( PICK_AFTER_SIGN_IN );
+			return window.sessionStorage.getItem( AFTER_SIGN_IN ) || '';
 		} catch ( e ) {
-			return false;
+			return '';
 		}
 	}
 
@@ -1658,7 +1656,7 @@
 		const d = destination( form.dataset.destination );
 		if ( ! ( d && d.oauth && d.oauth.connected ) ) {
 			// The picker shows your own Drive, so Google needs you to sign in first.
-			rememberPickAfterSignIn( true );
+			rememberAfterSignIn( 'folder' );
 			await connectStorage( form );
 			return;
 		}
@@ -1786,6 +1784,7 @@
 	 * Saves the form, then sends the browser to the consent page (through SiteFerry's sign-in
 	 * service in one-click mode). The one-time state stays on the server.
 	 */
+	/** Resolves to '' (the browser is leaving for the sign-in page) or to what went wrong. */
 	async function connectStorage( form ) {
 		const id = form.dataset.destination;
 		const connect = form.querySelector( '[data-role=connect]' );
@@ -1795,6 +1794,7 @@
 			await api( 'POST', 'storage/' + id, { json: formData( form ) } );
 			const result = await api( 'POST', 'storage/' + id + '/authorize' );
 			window.location.assign( result.url );
+			return '';
 		} catch ( error ) {
 			connect.disabled = false;
 			storageResult( form, false, [
@@ -1806,6 +1806,7 @@
 					),
 				} ),
 			] );
+			return error.message;
 		}
 	}
 
@@ -1836,61 +1837,72 @@
 	/**
 	 * Back from the provider's consent page (?oauth=<id>&code=...&state=...): the GET changed
 	 * nothing; the code and state are handed to the REST API with the nonce, then removed from
-	 * the address bar.
+	 * the address bar. Resolves to the part of the page to show ('' when there is nothing to finish).
 	 */
 	async function finishOauth() {
 		const params = new URLSearchParams( window.location.search );
 		const id = params.get( 'oauth' );
 		if ( ! id ) {
-			return false;
+			return '';
 		}
 		const code = params.get( 'code' );
 		const state = params.get( 'state' );
 		const failure = params.get( 'error' ) || cfg.oauthError;
-		window.history.replaceState( null, '', window.location.pathname + '?page=siteferry#storage' );
+		const next = 'gdrive' === id ? afterSignIn() : '';
+		rememberAfterSignIn( '' );
+		const tab = 'import' === next ? 'restore' : 'storage';
+		window.history.replaceState( null, '', window.location.pathname + '?page=siteferry#' + tab );
+		showTab( tab );
 		const form = document.querySelector( '.siteferry-storage-form[data-destination="' + CSS.escape( id ) + '"]' );
 		if ( ! form ) {
-			return true;
+			return tab;
 		}
 		form.closest( '.sf-dest' ).open = true;
+		const failed = ( reason ) => {
+			storageResult( form, false, [ el( 'p', { text: reason } ) ] );
+			if ( 'import' === next ) {
+				driveError( reason );
+			}
+		};
 		if ( failure || ! code || ! state ) {
-			let reason;
 			if ( failure === 'access_denied' ) {
-				reason = __( 'Not connected: access was not allowed.', 'siteferry' );
+				failed( __( 'Not connected: access was not allowed.', 'siteferry' ) );
 			} else if ( failure ) {
 				/* translators: %s: error message */
-				reason = sprintf( __( 'Not connected: %s', 'siteferry' ), failure );
+				failed( sprintf( __( 'Not connected: %s', 'siteferry' ), failure ) );
 			} else {
-				reason = __( 'Not connected: the answer had no authorization code.', 'siteferry' );
+				failed( __( 'Not connected: the answer had no authorization code.', 'siteferry' ) );
 			}
-			rememberPickAfterSignIn( false );
-			storageResult( form, false, [ el( 'p', { text: reason } ) ] );
-			return true;
+			return tab;
 		}
 		storageResult( form, null, [ el( 'p', { text: __( 'Finishing the connection...', 'siteferry' ) } ) ] );
+		const pick = $( 'siteferry-drive-pick' );
+		if ( 'import' === next ) {
+			pick.disabled = true;
+			pick.textContent = __( 'Finishing the connection...', 'siteferry' );
+		}
 		try {
 			await api( 'POST', 'storage/' + id + '/connect', { json: { code, state } } );
 			await loadDestinations();
+			if ( 'import' === next ) {
+				// Signed in to bring a backup in: go straight on to choosing it.
+				storageResult( form, true, [ el( 'p', { text: __( 'Connected to Google Drive', 'siteferry' ) } ) ] );
+				loadBackups();
+				loadDriveFound();
+				pickDriveBackup();
+				return tab;
+			}
 			// Connected: checked at once, so the card says "Working" (or what fails) straight away.
 			await testStorage( form, false, __( 'Connected. Testing the connection...', 'siteferry' ) );
-			if ( 'gdrive' === id && pickAfterSignIn() ) {
-				// Signed in from "Sign in to choose a folder": go straight on to choosing it.
-				rememberPickAfterSignIn( false );
-				pickDriveFolder( form );
+			if ( 'folder' === next ) {
+				pickDriveFolder( form ); // Signed in from "Sign in to choose a folder".
 			}
 		} catch ( error ) {
-			rememberPickAfterSignIn( false );
-			storageResult( form, false, [
-				el( 'p', {
-					text: sprintf(
-						/* translators: %s: error message */
-						__( 'Not connected: %s', 'siteferry' ),
-						error.message
-					),
-				} ),
-			] );
+			/* translators: %s: error message */
+			failed( sprintf( __( 'Not connected: %s', 'siteferry' ), error.message ) );
+			renderDrive();
 		}
-		return true;
+		return tab;
 	}
 
 	/** Hint, placeholders and path-style default of the chosen provider. */
@@ -2243,11 +2255,34 @@
 
 	// ------------------------------------------------------------ the list
 
+	/** Asks for everything the list shows again; it stays as it is until the answers arrive. */
 	function loadBackups() {
-		loadLocalBackups();
+		listedAt = Date.now();
 		loadRemote();
-		loadLabels();
-		loadChecks();
+		return Promise.all( [ loadLocalBackups(), loadLabels(), loadChecks() ] );
+	}
+
+	/** The list as it came with the page; false when a part of it is missing. */
+	function useFirstBackups() {
+		if ( ! Array.isArray( first.backups ) || ! first.labels || ! first.checks ) {
+			return false;
+		}
+		localBackups = first.backups;
+		labels = Array.isArray( first.labels ) ? {} : first.labels;
+		checks = Array.isArray( first.checks ) ? {} : first.checks;
+		listedAt = Date.now();
+		// What the storages held when last asked; those asked a while ago are asked again behind it.
+		const stale = [];
+		destinations.filter( ( d ) => d.ready ).forEach( ( d ) => {
+			const known = first.remote && first.remote[ d.id ];
+			remote[ d.id ] = known ? { backups: known.backups } : {};
+			if ( ! known || first.now - known.time > FRESH_FOR ) {
+				stale.push( d );
+			}
+		} );
+		syncChangesOnly();
+		askStorages( stale );
+		return true;
 	}
 
 	/** Outcomes of the checks of backup copies: name => place => { time, ok, size, summary }. */
@@ -2258,7 +2293,7 @@
 		} catch ( error ) {
 			checks = {};
 		}
-		renderList();
+		renderSoon();
 	}
 
 	/** Names, notes and tags by file name (also for backups that are only on a storage). */
@@ -2269,7 +2304,7 @@
 		} catch ( error ) {
 			labels = {};
 		}
-		renderList();
+		renderSoon();
 	}
 
 	async function loadLocalBackups() {
@@ -2286,8 +2321,7 @@
 				'error'
 			);
 		}
-		updateFacts();
-		renderList();
+		renderSoon();
 		syncChangesOnly(); // Possible only with a full backup here.
 		renderNowLine();
 	}
@@ -2295,17 +2329,32 @@
 	/** Lists every storage that is ready; each one's backups join the list as they arrive. */
 	function loadRemote() {
 		const ready = destinations.filter( ( d ) => d.ready );
-		remote = Object.fromEntries( ready.map( ( d ) => [ d.id, remote[ d.id ] && remote[ d.id ].backups ? Object.assign( {}, remote[ d.id ], { loading: true } ) : { loading: true } ] ) );
-		renderList();
-		ready.forEach( async ( d ) => {
+		remote = Object.fromEntries( ready.map( ( d ) => [ d.id, remote[ d.id ] || {} ] ) );
+		askStorages( ready );
+	}
+
+	function askStorages( list ) {
+		list.forEach( async ( d ) => {
+			// (An older answer stays in the list until the new one is here.)
+			remote[ d.id ] = { backups: remote[ d.id ] && remote[ d.id ].backups, loading: true };
 			try {
 				const result = await api( 'GET', 'storage/' + d.id + '/backups' );
 				remote[ d.id ] = { backups: result.backups };
 			} catch ( error ) {
 				remote[ d.id ] = { error: error.message };
 			}
-			renderList();
+			renderSoon();
 		} );
+		renderSoon();
+	}
+
+	let renderTimer = 0;
+
+	/** Draws the list once for everything that arrives at about the same time. */
+	function renderSoon() {
+		if ( ! renderTimer ) {
+			renderTimer = setTimeout( renderList, 16 );
+		}
 	}
 
 	/** Backups on this server and on every storage, merged by file name, newest first. */
@@ -2331,6 +2380,7 @@
 				sizes: { local: b.size },
 				base: b.base || null,
 				dependents: b.dependents || [],
+				holds: b.holds || null,
 			} );
 		} );
 		Object.keys( remote ).forEach( ( id ) => {
@@ -2361,47 +2411,201 @@
 		return Array.from( map.values() ).sort( ( a, b ) => ( b.time || 0 ) - ( a.time || 0 ) );
 	}
 
+	/** The places backups can be in: this server, then every storage that is ready. */
+	function placesNow() {
+		return [
+			{ id: 'local', name: __( 'This server', 'siteferry' ), loading: null === localBackups },
+			...destinations
+				.filter( ( d ) => d.ready )
+				.map( ( d ) => {
+					const state = remote[ d.id ] || {};
+					return { id: d.id, name: d.short, loading: !! state.loading && ! state.backups, asking: !! state.loading, error: state.error || '' };
+				} ),
+		];
+	}
+
+	const isAt = ( item, place ) => ( place === 'local' ? item.local : ( item.places || [] ).indexOf( place ) !== -1 );
+
+	/**
+	 * The top of the page: how this site stands, in a sentence, and one light per place. A light
+	 * is green where the newest backup is, amber where only older ones are, and out where there are
+	 * none.
+	 */
+	function renderHarbour( all ) {
+		const mine = all.filter( ours );
+		const newest = mine[ 0 ] || null;
+		const places = placesNow();
+		const looking = places.some( ( place ) => place.loading );
+		const last = schedule && schedule.settings.enabled ? schedule.last : null;
+		const failed = !! last && last.status === 'failed' && ( ! newest || last.time > newest.time );
+		const days = newest ? Math.floor( ( Date.now() / 1000 - newest.time ) / 86400 ) : 0;
+		let title = __( 'This site has no backup yet', 'siteferry' );
+		let lead = [];
+		let tone = 'is-none';
+		if ( ! newest && looking ) {
+			title = __( 'Looking for your backups...', 'siteferry' );
+			tone = '';
+		} else if ( ! newest ) {
+			lead = [ all.length ? __( 'The backups in the list come from other sites. Make one of this site now: files and database, in one file.', 'siteferry' ) : __( 'Make one now: files and database, in one file you can restore here or on another site.', 'siteferry' ) ];
+		} else if ( failed ) {
+			title = __( 'The last automatic backup failed', 'siteferry' );
+			tone = 'is-bad';
+			lead = [
+				sprintf(
+					/* translators: 1: the reason a backup failed, 2: when the newest backup was made, such as yesterday, 3:00 AM */
+					__( '%1$s The newest backup is from %2$s.', 'siteferry' ),
+					last.message,
+					when( newest.time, true )
+				),
+			];
+		} else {
+			title =
+				days > 30
+					? /* translators: %d: number of days */
+					  sprintf( _n( 'The last backup is %d day old', 'The last backup is %d days old', days, 'siteferry' ), days )
+					: /* translators: %s: when the last backup was made, such as today, 7:21 PM */
+					  sprintf( __( 'Last backup %s', 'siteferry' ), when( newest.time, true ) );
+			tone = days > 30 ? 'is-warn' : 'is-good';
+			const at = places.filter( ( place ) => isAt( newest, place.id ) );
+			if ( at.length > 1 || ( at.length && at[ 0 ].id !== 'local' ) ) {
+				lead = [
+					sprintf(
+						/* translators: %s: where a backup is kept, such as this server and Google Drive */
+						__( 'Kept on %s.', 'siteferry' ),
+						listOf( at.map( ( place ) => ( place.id === 'local' ? __( 'this server', 'siteferry' ) : place.name ) ) )
+					),
+				];
+			} else if ( ! looking ) {
+				// Only here: say what that means, and offer the one step that helps.
+				tone = tone === 'is-good' ? 'is-warn' : tone;
+				lead = [ __( 'It is only on this server. If the server fails, the backup goes with it.', 'siteferry' ) + ' ' ];
+				const spare = destinations.find( ( d ) => d.ready && ! ( remote[ d.id ] && remote[ d.id ].error ) );
+				if ( spare && can( 'backup' ) && ! newest.error ) {
+					lead.push(
+						button(
+							sprintf(
+								/* translators: %s: name of the storage, such as Dropbox */
+								__( 'Copy it to %s', 'siteferry' ),
+								spare.short
+							),
+							() => sendTo( spare, newest.name ),
+							'sf-harbour-link'
+						)
+					);
+				} else if ( ! spare && can( 'settings' ) ) {
+					lead.push( button( __( 'Add a second place', 'siteferry' ), () => showTab( 'storage' ), 'sf-harbour-link' ) );
+				}
+			}
+		}
+		$( 'siteferry-headline' ).textContent = title;
+		$( 'siteferry-harbour' ).className = 'sf-harbour ' + tone;
+		$( 'siteferry-summary' ).replaceChildren( ...lead.map( ( part ) => ( typeof part === 'string' ? document.createTextNode( part ) : part ) ) );
+		$( 'siteferry-summary' ).hidden = ! lead.length;
+
+		const lights = places.map( ( place ) => {
+			const here = all.filter( ( item ) => isAt( item, place.id ) );
+			const own = here.filter( ours );
+			let state = 'is-out';
+			let note = __( 'No backups yet', 'siteferry' );
+			if ( place.loading ) {
+				[ state, note ] = [ 'is-looking', __( 'Looking...', 'siteferry' ) ];
+			} else if ( place.error ) {
+				[ state, note ] = [ 'is-red', __( 'Cannot be reached', 'siteferry' ) ];
+			} else if ( here.length ) {
+				state = newest && isAt( newest, place.id ) ? 'is-green' : own.length ? 'is-amber' : 'is-out';
+				/* translators: %d: number of backups */
+				note = sprintf( _n( '%d backup', '%d backups', here.length, 'siteferry' ), here.length );
+				if ( own.length ) {
+					note = sprintf(
+						/* translators: 1: number of backups, such as 3 backups, 2: when the newest was made, such as today, 7:21 PM */
+						__( '%1$s, newest %2$s', 'siteferry' ),
+						note,
+						when( own[ 0 ].time, true )
+					);
+				}
+			}
+			const on = filter.place === place.id;
+			const light = el(
+				'button',
+				{
+					type: 'button',
+					class: 'sf-light ' + state + ( on ? ' is-on' : '' ) + ( place.asking ? ' is-asking' : '' ),
+					'aria-pressed': on ? 'true' : 'false',
+					title: place.error || ( on ? __( 'Show the backups of every place', 'siteferry' ) : __( 'Show only the backups kept there', 'siteferry' ) ),
+					onclick: () => {
+						if ( place.error ) {
+							/* translators: 1: name of the storage, such as Dropbox, 2: error message */
+							notice( sprintf( __( '%1$s: %2$s', 'siteferry' ), place.name, place.error ), 'error' );
+							return;
+						}
+						filter.place = on ? '' : place.id;
+						renderList();
+					},
+				},
+				[ el( 'span', { class: 'sf-lamp', 'aria-hidden': 'true' } ), el( 'span', { class: 'sf-light-name', text: place.name } ), el( 'span', { class: 'sf-light-note', text: note } ) ]
+			);
+			return light;
+		} );
+		if ( destinationsLoaded && places.length < 2 && can( 'settings' ) ) {
+			lights.push(
+				el( 'button', { type: 'button', class: 'sf-light is-empty', onclick: () => showTab( 'storage' ) }, [
+					el( 'span', { class: 'sf-lamp', 'aria-hidden': 'true' } ),
+					el( 'span', { class: 'sf-light-name', text: __( 'Add a second place', 'siteferry' ) } ),
+					el( 'span', { class: 'sf-light-note', text: __( 'Google Drive, Dropbox, S3 or FTP', 'siteferry' ) } ),
+				] )
+			);
+		}
+		// A light being used with the keyboard keeps the focus when it is drawn again.
+		const box = $( 'siteferry-lights' );
+		const focused = Array.from( box.children ).indexOf( document.activeElement );
+		box.replaceChildren( ...lights );
+		if ( focused !== -1 && lights[ focused ] ) {
+			lights[ focused ].focus( { preventScroll: true } );
+		}
+	}
+
+	/** The heading a backup is listed under: Today, Yesterday, or its month. */
+	function groupOf( item ) {
+		if ( ! item.time ) {
+			return __( 'Without a date', 'siteferry' );
+		}
+		const start = new Date();
+		start.setHours( 0, 0, 0, 0 );
+		const d = new Date( item.time * 1000 );
+		if ( d >= start ) {
+			return __( 'Today', 'siteferry' );
+		}
+		if ( d >= new Date( start.getTime() - 86400000 ) ) {
+			return __( 'Yesterday', 'siteferry' );
+		}
+		return d.toLocaleDateString( undefined, { month: 'long', year: 'numeric' } );
+	}
+
 	function renderList() {
+		clearTimeout( renderTimer );
+		renderTimer = 0;
 		const list = $( 'siteferry-backups' );
 		const all = items();
-		const loading = Object.keys( remote ).filter( ( id ) => remote[ id ].loading );
-		const failed = Object.keys( remote ).filter( ( id ) => remote[ id ].error );
-
-		const count = $( 'siteferry-tab-count' );
-		count.textContent = String( all.length );
-		count.hidden = all.length === 0;
+		renderHarbour( all );
 
 		const tags = allTags( all );
 		if ( filter.tag && ! tags.some( ( tag ) => same( tag, filter.tag ) ) ) {
 			filter.tag = '';
 		}
 		const visible = all.filter( matches );
-		const filtering = '' !== filter.text || '' !== filter.tag;
+		const filtering = '' !== filter.text || '' !== filter.tag || '' !== filter.place;
 		$( 'siteferry-filter' ).hidden = all.length < 2 && ! filtering;
 		renderTagFilter( tags );
 
-		const status = [];
-		if ( loading.length ) {
-			status.push(
-				sprintf(
-					/* translators: %s: comma-separated names of the storages, such as Dropbox, Amazon S3 */
-					__( 'Looking on %s...', 'siteferry' ),
-					loading.map( ( id ) => ( destination( id ) || { short: id } ).short ).join( ', ' )
-				)
-			);
-		}
-		failed.forEach( ( id ) =>
-			status.push(
-				sprintf(
-					/* translators: 1: name of the storage, such as Dropbox, 2: error message */
-					__( '%1$s: %2$s', 'siteferry' ),
-					( destination( id ) || { short: id } ).short,
-					remote[ id ].error
-				)
-			)
-		);
+		const looking = placesNow().filter( ( place ) => place.asking || place.loading );
 		let counted = '';
-		if ( filtering ) {
+		if ( looking.length && looking[ 0 ].id !== 'local' ) {
+			counted = sprintf(
+				/* translators: %s: comma-separated names of the storages, such as Dropbox, Amazon S3 */
+				__( 'Looking on %s...', 'siteferry' ),
+				looking.map( ( place ) => place.name ).join( ', ' )
+			);
+		} else if ( filtering ) {
 			counted = sprintf(
 				/* translators: 1: number of backups shown, 2: number of backups in all */
 				_n( '%1$d of %2$d backup', '%1$d of %2$d backups', all.length, 'siteferry' ),
@@ -2412,51 +2616,27 @@
 			/* translators: %d: number of backups */
 			counted = sprintf( _n( '%d backup', '%d backups', all.length, 'siteferry' ), all.length );
 		}
-		$( 'siteferry-backups-summary' ).textContent = status.length ? status.join( ' · ' ) : counted;
+		$( 'siteferry-backups-summary' ).textContent = counted;
 
-		const mine = all.filter( ours );
-		const here = all.filter( ( item ) => item.local ).length;
-		/* translators: %d: number of backups on this server */
-		const counts = [ sprintf( _n( '%d on this server', '%d on this server', here, 'siteferry' ), here ) ];
-		destinations
-			.filter( ( d ) => d.ready && remote[ d.id ] && remote[ d.id ].backups )
-			.forEach( ( d ) =>
-				counts.push(
-					sprintf(
-						/* translators: 1: number of backups, 2: name of the storage, such as Dropbox */
-						_n( '%1$d on %2$s', '%1$d on %2$s', remote[ d.id ].backups.length, 'siteferry' ),
-						remote[ d.id ].backups.length,
-						d.short
-					)
-				)
-			);
-		let summary = __( 'No backups yet. "Back up now" makes one of the whole site.', 'siteferry' );
-		if ( all.length ) {
-			summary = mine.length
-				? sprintf(
-						/* translators: 1: when the last backup was made, such as today, 7:21 PM, 2: how many backups are where, such as 3 on this server, 2 on Dropbox */
-						__( 'Last backup %1$s · %2$s', 'siteferry' ),
-						when( mine[ 0 ].time, true ),
-						counts.join( ', ' )
-				  )
-				: counts.join( ', ' );
-		}
-		$( 'siteferry-summary' ).textContent = summary;
-
-		$( 'siteferry-columns' ).hidden = ! visible.length;
 		renderTimeline();
+		const more = $( 'siteferry-more-rows' );
+		more.hidden = true;
 		if ( null === localBackups ) {
 			list.replaceChildren( el( 'li', { class: 'sf-empty', text: __( 'Loading...', 'siteferry' ) } ) );
 			return;
 		}
 		if ( ! all.length ) {
+			const ways = [];
+			if ( can( 'backup' ) ) {
+				ways.push( button( __( 'Restore from a file', 'siteferry' ), () => toggleDrawer( 'upload', true ), 'button' ) );
+			}
+			if ( can( 'restore' ) ) {
+				ways.unshift( button( __( 'Import from Google Drive', 'siteferry' ), () => toggleDrawer( 'drive', true ), 'button' ) );
+			}
 			list.replaceChildren(
 				el( 'li', { class: 'sf-empty' }, [
-					el( 'p', { text: loading.length ? __( 'Looking for backups on your storage...', 'siteferry' ) : __( 'No backups yet. Make one now, or restore one from a backup file.', 'siteferry' ) } ),
-					el( 'p', { class: 'sf-actions sf-empty-actions' }, [
-						button( __( 'Back up now', 'siteferry' ), () => $( 'siteferry-backup-now' ).click(), 'button button-primary' ),
-						button( __( 'Restore from a file', 'siteferry' ), () => toggleDrawer( 'upload', true ), 'button' ),
-					] ),
+					el( 'p', { text: looking.length ? __( 'Looking for backups on your storage...', 'siteferry' ) : __( 'Backups you make appear here. Have one already, from this or another site? Bring it in.', 'siteferry' ) } ),
+					el( 'p', { class: 'sf-actions sf-empty-actions' }, ways ),
 				] )
 			);
 			return;
@@ -2470,9 +2650,35 @@
 			);
 			return;
 		}
+		const shown = showAllRows || visible.length <= ROWS_FIRST + 5 ? visible : visible.slice( 0, ROWS_FIRST );
+		if ( shown.length < visible.length ) {
+			more.hidden = false;
+			/* translators: %d: number of backups */
+			$( 'siteferry-show-all' ).textContent = sprintf( _n( 'Show all %d backup', 'Show all %d backups', visible.length, 'siteferry' ), visible.length );
+		}
 		// A row being edited stays as it is while the list around it updates.
 		const open = editing ? list.querySelector( '[data-name="' + CSS.escape( editing ) + '"]' ) : null;
-		list.replaceChildren( ...visible.map( ( item ) => ( open && item.name === editing ? open : row( item ) ) ) );
+		const nodes = [];
+		let group = '';
+		shown.forEach( ( item ) => {
+			const name = groupOf( item );
+			if ( name !== group ) {
+				group = name;
+				nodes.push( el( 'li', { class: 'sf-group', text: name } ) );
+			}
+			nodes.push( open && item.name === editing ? open : row( item ) );
+		} );
+		list.replaceChildren( ...nodes );
+	}
+
+	/** A backup's row, showing all of the list (and clearing a filter) when it is not there yet. */
+	function rowOf( name ) {
+		const find = () => $( 'siteferry-backups' ).querySelector( '[data-name="' + CSS.escape( name ) + '"]' );
+		if ( ! find() ) {
+			showAllRows = true;
+			clearFilter();
+		}
+		return find();
 	}
 
 	const same = ( a, b ) => String( a ).toLowerCase() === String( b ).toLowerCase();
@@ -2492,6 +2698,9 @@
 		if ( filter.tag && ! ( item.tags || [] ).some( ( tag ) => same( tag, filter.tag ) ) ) {
 			return false;
 		}
+		if ( filter.place && ! isAt( item, filter.place ) ) {
+			return false;
+		}
 		if ( ! filter.text ) {
 			return true;
 		}
@@ -2501,8 +2710,24 @@
 
 	function renderTagFilter( tags ) {
 		const box = $( 'siteferry-tag-filter' );
-		box.hidden = ! tags.length;
+		const place = filter.place ? placesNow().find( ( p ) => p.id === filter.place ) : null;
+		box.hidden = ! tags.length && ! place;
 		box.replaceChildren(
+			...( place
+				? [
+						el( 'button', {
+							type: 'button',
+							class: 'sf-tag is-on',
+							'aria-pressed': 'true',
+							/* translators: %s: where backups are kept, such as This server or Dropbox */
+							text: sprintf( __( 'On: %s', 'siteferry' ), place.name ),
+							onclick: () => {
+								filter.place = '';
+								renderList();
+							},
+						} ),
+				  ]
+				: [] ),
 			...tags.map( ( tag ) =>
 				el( 'button', {
 					type: 'button',
@@ -2521,7 +2746,7 @@
 	}
 
 	function clearFilter() {
-		filter = { text: '', tag: '' };
+		filter = { text: '', tag: '', place: '' };
 		$( 'siteferry-search' ).value = '';
 		renderList();
 	}
@@ -2623,9 +2848,11 @@
 				} )
 			);
 		}
-		// Shown in their own columns on wide screens, in the meta line on narrow ones.
 		const format = formatOf( item.name );
-		meta.push( el( 'span', { class: 'sf-narrow-only', text: format.ext } ), el( 'span', { class: 'sf-narrow-only', text: bytes( item.size ) } ) );
+		if ( ! /^\.tar(\.enc)?$/.test( format.ext ) ) {
+			meta.push( el( 'span', { text: format.ext } ) );
+		}
+		meta.push( el( 'span', { class: 'sf-narrow-only', text: bytes( item.size ) } ) );
 
 		const flags = [];
 		if ( item.name === justMade ) {
@@ -2726,21 +2953,14 @@
 			} )
 		);
 
-		const icon = item.error ? 'dashicons-warning' : mine ? 'dashicons-backup' : 'dashicons-migrate';
 		return el( 'li', { class: 'sf-row sf-backup' + ( item.name === justMade ? ' is-new' : '' ) + ( mine ? '' : ' is-foreign' ) + ( item.error ? ' is-broken' : '' ), 'data-name': item.name }, [
-			el( 'span', { class: 'sf-backup-icon dashicons ' + icon, 'aria-hidden': 'true' } ),
 			el( 'div', { class: 'sf-backup-main' }, [
-				el( 'div', { class: 'sf-backup-headline' }, [ el( 'span', { class: 'sf-row-title', text: title } ), ...flags ] ),
+				el( 'div', { class: 'sf-backup-headline' }, [ el( 'span', { class: 'sf-row-title', text: title, title: item.name } ), ...flags, ...tags ] ),
 				meta.length ? el( 'div', { class: 'sf-row-meta' }, meta ) : document.createTextNode( '' ),
 				item.note ? el( 'p', { class: 'sf-row-note', text: item.note } ) : document.createTextNode( '' ),
-				tags.length ? el( 'div', { class: 'sf-badges' }, tags ) : document.createTextNode( '' ),
-				item.error ? el( 'p', { class: 'sf-row-error', text: item.error } ) : el( 'span', { class: 'sf-row-name', text: item.name } ),
+				item.error ? el( 'p', { class: 'sf-row-error', text: item.error } ) : document.createTextNode( '' ),
 			] ),
 			el( 'div', { class: 'sf-backup-where' }, places ),
-			el( 'div', { class: 'sf-backup-format' + ( format.ext === '.wpress' ? ' is-wpress' : '' ) }, [
-				el( 'span', { class: 'sf-format-name', text: format.ext } ),
-				el( 'span', { class: 'sf-format-note', text: format.note } ),
-			] ),
 			el( 'div', { class: 'sf-backup-size', text: bytes( item.size ) } ),
 			el( 'div', { class: 'sf-row-actions' }, actions ),
 		] );
@@ -2750,14 +2970,14 @@
 	function editByName( name ) {
 		const item = items().find( ( entry ) => entry.name === name );
 		if ( item ) {
-			clearFilter();
+			showTab( 'backups' );
 			openEditor( item );
 		}
 	}
 
 	function openEditor( item ) {
 		closeMenus();
-		const li = $( 'siteferry-backups' ).querySelector( '[data-name="' + CSS.escape( item.name ) + '"]' );
+		const li = rowOf( item.name );
 		if ( ! li ) {
 			return;
 		}
@@ -2834,7 +3054,7 @@
 	}
 
 	/** The "..." menu of a row: browse files, download, copy, verify, delete. */
-	function menu( item ) {
+	function menuEntries( item ) {
 		const entries = can( 'backup' ) ? [ menuItem( __( 'Rename / add note', 'siteferry' ), () => openEditor( item ) ) ] : [];
 		const ready = can( 'backup' ) ? destinations.filter( ( d ) => d.ready ) : [];
 		if ( item.local ) {
@@ -2911,7 +3131,13 @@
 				);
 			}
 		} );
-		return el( 'details', { class: 'sf-menu' }, [
+		return entries;
+	}
+
+	/** The "..." button of a row. Its entries are only made when it is opened. */
+	function menu( item ) {
+		const list = el( 'div', { class: 'sf-menu-list', role: 'menu' } );
+		const details = el( 'details', { class: 'sf-menu' }, [
 			el(
 				'summary',
 				{
@@ -2925,8 +3151,18 @@
 				},
 				[ dotsIcon() ]
 			),
-			el( 'div', { class: 'sf-menu-list', role: 'menu' }, entries ),
+			list,
 		] );
+		details.addEventListener( 'toggle', () => {
+			if ( details.open ) {
+				list.replaceChildren( el( 'span', { class: 'sf-menu-name', text: item.name } ), ...menuEntries( item ) );
+				// Near the end of the window it opens upwards.
+				list.classList.toggle( 'is-up', list.getBoundingClientRect().bottom > window.innerHeight );
+			} else {
+				list.classList.remove( 'is-up' );
+			}
+		} );
+		return details;
 	}
 
 	/** Three dots, drawn centred (the icon font's glyph sits low). */
@@ -3252,6 +3488,7 @@
 				),
 				'success'
 			);
+			view.hide(); // The restore check takes over.
 			openRestore( item );
 			return;
 		}
@@ -3262,7 +3499,7 @@
 				around(
 					sprintf(
 						/* translators: %s: file name of the backup */
-						__( '%s is in the list below. Nothing on this site has changed.', 'siteferry' ),
+						__( '%s is in the list of backups. Nothing on this site has changed.', 'siteferry' ),
 						NODE_MARK
 					),
 					el( 'span', { class: 'sf-result-name', text: name } )
@@ -3277,6 +3514,11 @@
 
 	let fetchingArrival = false;
 
+	/** One download at a time: the ways to start one are off while it runs. */
+	function syncArrivalButtons() {
+		document.querySelectorAll( '#siteferry-link-go, #siteferry-drive-pick, #siteferry-drive-found button' ).forEach( ( node ) => ( node.disabled = fetchingArrival ) );
+	}
+
 	/**
 	 * Downloads a backup from a link or a file chosen in Google Drive into the backups folder,
 	 * then opens the restore check for it.
@@ -3286,7 +3528,7 @@
 			return false;
 		}
 		fetchingArrival = true;
-		[ 'siteferry-link-go', 'siteferry-drive-pick' ].forEach( ( id ) => ( $( id ).disabled = true ) );
+		syncArrivalButtons();
 		$( 'siteferry-unfinished-uploads' ).hidden = true; // The download shows its own progress.
 		const view = progressView( 'siteferry-upload-progress', [ from, __( 'This server', 'siteferry' ) ] );
 		view.start( message );
@@ -3306,7 +3548,7 @@
 			view.finish( false, __( 'Not downloaded', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
 		} finally {
 			fetchingArrival = false;
-			[ 'siteferry-link-go', 'siteferry-drive-pick' ].forEach( ( id ) => ( $( id ).disabled = false ) );
+			syncArrivalButtons();
 			refreshUnfinished();
 		}
 		return ok;
@@ -3348,13 +3590,66 @@
 		}
 	}
 
+	/** What went wrong with Google Drive, next to its button ('' clears it). */
+	function driveError( message ) {
+		$( 'siteferry-drive-error' ).textContent = message;
+		$( 'siteferry-drive-error' ).hidden = ! message;
+	}
+
+	const driveConnected = () => {
+		const d = destination( 'gdrive' );
+		return !! ( d && d.ready && d.oauth && d.oauth.connected );
+	};
+
+	/**
+	 * "Import from Google Drive": signs in first when Drive is not connected yet (the picker opens
+	 * by itself on the way back), then chooses a backup.
+	 */
+	async function importFromDrive() {
+		driveError( '' );
+		if ( driveConnected() ) {
+			await pickDriveBackup();
+			return;
+		}
+		const form = document.querySelector( '.siteferry-storage-form[data-destination="gdrive"]' );
+		if ( ! can( 'settings' ) || ! form ) {
+			driveError( __( 'Google Drive is not connected yet. Ask an administrator to connect it under Storage, or use a link to the file.', 'siteferry' ) );
+			return;
+		}
+		const pick = $( 'siteferry-drive-pick' );
+		pick.disabled = true;
+		pick.textContent = __( 'Opening the sign-in page...', 'siteferry' );
+		rememberAfterSignIn( 'import' );
+		const problem = await connectStorage( form );
+		if ( problem ) {
+			rememberAfterSignIn( '' );
+			/* translators: %s: error message */
+			driveError( sprintf( __( 'Cannot sign in: %s', 'siteferry' ), problem ) );
+			renderDrive();
+		}
+	}
+
+	/** Downloads a backup file from Google Drive, then opens the restore check for it. */
+	function fetchDriveFile( id, name ) {
+		return fetchAndOpen(
+			'storage/gdrive/fetch-file',
+			{ id },
+			sprintf(
+				/* translators: %s: file name of the backup */
+				__( 'Downloading %s from Google Drive...', 'siteferry' ),
+				name
+			),
+			'Google Drive'
+		);
+	}
+
 	/**
 	 * Opens Google's file picker to choose a backup anywhere in the Drive. Choosing a file gives
 	 * SiteFerry access to that one file (drive.file); then it is downloaded and checked.
 	 */
 	async function pickDriveBackup() {
-		const button = $( 'siteferry-drive-pick' );
-		button.disabled = true;
+		const pick = $( 'siteferry-drive-pick' );
+		pick.disabled = true;
 		try {
 			const details = await api( 'GET', 'storage/gdrive/picker' );
 			await loadPicker();
@@ -3367,39 +3662,86 @@
 				.setAppId( details.app_id )
 				.setTitle( __( 'Choose a backup file to restore', 'siteferry' ) )
 				.setCallback( ( data ) => {
-					if ( data[ g.Response.ACTION ] !== g.Action.PICKED ) {
-						return;
+					if ( data[ g.Response.ACTION ] === g.Action.PICKED ) {
+						const doc = data[ g.Response.DOCUMENTS ][ 0 ];
+						fetchDriveFile( doc[ g.Document.ID ], doc[ g.Document.NAME ] );
 					}
-					const doc = data[ g.Response.DOCUMENTS ][ 0 ];
-					const d = destination( 'gdrive' );
-					fetchAndOpen(
-						'storage/gdrive/fetch-file',
-						{ id: doc[ g.Document.ID ] },
-						sprintf(
-							/* translators: %s: file name of the backup */
-							__( 'Downloading %s from Google Drive...', 'siteferry' ),
-							doc[ g.Document.NAME ]
-						),
-						d ? d.short : 'Google Drive'
-					);
 				} )
 				.build() );
 		} catch ( error ) {
-			notice( error.message, 'error' );
+			driveError( error.message );
 		} finally {
-			button.disabled = fetchingArrival;
+			renderDrive();
 		}
 	}
 
-	/** "Or restore from a link" for those who may restore; "Choose from Google Drive" once Drive is connected. */
-	function renderFromLink() {
-		const box = $( 'siteferry-from-link' );
-		if ( ! box ) {
+	let driveFoundAt = 0;
+
+	/** Backups SiteFerry can already see in the connected Drive (also from other sites): one click each. */
+	async function loadDriveFound() {
+		const box = $( 'siteferry-drive-found' );
+		if ( ! can( 'restore' ) || ! driveConnected() ) {
+			box.hidden = true;
 			return;
 		}
-		box.hidden = ! can( 'restore' );
+		if ( Date.now() - driveFoundAt < FRESH_FOR * 1000 ) {
+			return;
+		}
+		driveFoundAt = Date.now();
+		if ( ! box.children.length ) {
+			box.replaceChildren( el( 'li', { class: 'sf-found-wait', text: __( 'Looking for backups in your Drive...', 'siteferry' ) } ) );
+			box.hidden = false;
+		}
+		let files;
+		try {
+			files = ( await api( 'GET', 'storage/gdrive/find' ) ).files;
+		} catch ( error ) {
+			driveFoundAt = 0;
+			box.hidden = true;
+			driveError( error.message );
+			return;
+		}
+		const here = ( localBackups || [] ).map( ( b ) => b.name );
+		const rows = files.filter( ( file ) => here.indexOf( file.name ) === -1 );
+		const line = ( file ) =>
+			el( 'li', {}, [
+				el( 'span', { class: 'sf-found-name', text: file.name, title: file.name } ),
+				el( 'span', { class: 'sf-found-meta', text: bytes( file.size ) + ' · ' + when( file.modified ) } ),
+				button( __( 'Import', 'siteferry' ), () => fetchDriveFile( file.id, file.name ), 'button sf-quiet sf-quiet-small' ),
+			] );
+		const few = rows.slice( 0, 4 ).map( line );
+		if ( rows.length > 4 ) {
+			const all = el( 'li', { class: 'sf-found-more' }, [
+				button(
+					/* translators: %d: number of backups */
+					sprintf( _n( 'Show %d more', 'Show %d more', rows.length - 4, 'siteferry' ), rows.length - 4 ),
+					() => all.replaceWith( ...rows.slice( 4 ).map( line ) ),
+					'button-link'
+				),
+			] );
+			few.push( all );
+		}
+		box.replaceChildren( ...few );
+		box.hidden = ! few.length;
+		syncArrivalButtons();
+	}
+
+	/** The Google Drive card: who is signed in, and what its button does. */
+	function renderDrive() {
+		const on = driveConnected();
 		const d = destination( 'gdrive' );
-		$( 'siteferry-drive-pick-row' ).hidden = ! ( d && d.ready && d.oauth && d.oauth.connected );
+		const pick = $( 'siteferry-drive-pick' );
+		pick.disabled = fetchingArrival;
+		pick.textContent = on ? __( 'Choose a file in Google Drive', 'siteferry' ) : __( 'Import from Google Drive', 'siteferry' );
+		if ( on ) {
+			$( 'siteferry-drive-note' ).textContent = d.oauth.account
+				? sprintf(
+						/* translators: %s: a Google account */
+						__( 'Signed in as %s. Pick a backup anywhere in this Drive, and it comes straight to this server.', 'siteferry' ),
+						d.oauth.account
+				  )
+				: __( 'Pick a backup anywhere in your Drive, and it comes straight to this server.', 'siteferry' );
+		}
 	}
 
 	/** "Download in parts": links to each part of the backup on this server. */
@@ -3499,17 +3841,14 @@
 	function openRestore( item, partial ) {
 		if ( restore && ( restore.phase === 'running' || restore.phase === 'fetch' ) ) {
 			notice( __( 'A restore is already under way.', 'siteferry' ), 'error' );
-			$( 'siteferry-restore' ).scrollIntoView( { block: 'nearest' } );
+			showRestore();
 			return;
 		}
 		if ( restore && restore.job && restore.phase === 'ready' ) {
 			cancelJob( restore.job.id, restore.job.token, true );
 		}
 		closeMenus();
-		toggleDrawer( null );
-		if ( inside ) {
-			closeContents();
-		}
+		closePanels( 'restore' );
 		restore = { item, mine: ours( item ), host: hostOf( item.source ), name: item.local ? item.name : null, job: null, phase: 'open', seq: 0, partial: partial || null, password: null, holds: item.holds || null };
 		const paths = partial ? partial.options.restore_paths || [] : [];
 		$( 'siteferry-safety' ).checked = false;
@@ -3548,10 +3887,7 @@
 		$( 'siteferry-import-cancel' ).textContent = __( 'Cancel', 'siteferry' );
 		setWording( restore.mine, restore.host );
 		setConfirm( false );
-		const panel = $( 'siteferry-restore' );
-		panel.hidden = false;
-		panel.scrollIntoView( { block: 'start' } );
-		panel.focus( { preventScroll: true } );
+		openTask( 'siteferry-restore' );
 		if ( restore.name ) {
 			startCheck();
 		} else {
@@ -3842,7 +4178,7 @@
 			store.remove( JOB_KEY );
 			restore.job = null;
 			if ( job.status !== 'done' ) {
-				restore.phase = 'failed';
+				restore.phase = 'failed'; syncTask();
 				view.finish( false, __( 'The backup could not be downloaded', 'siteferry' ), [ el( 'p', { text: job.error } ) ] );
 				return;
 			}
@@ -3850,7 +4186,7 @@
 			loadLocalBackups();
 			await startCheck();
 		} catch ( error ) {
-			restore.phase = 'failed';
+			restore.phase = 'failed'; syncTask();
 			view.finish( false, __( 'The backup could not be downloaded', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
 		}
 	}
@@ -3914,7 +4250,7 @@
 				return;
 			}
 			if ( restore && seq === restore.seq ) {
-				restore.phase = 'failed';
+				restore.phase = 'failed'; syncTask();
 				view.finish( false, __( 'This backup cannot be restored here', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
 			}
 		}
@@ -3959,7 +4295,7 @@
 		if ( job.status === 'done' ) {
 			const r = job.result.imported;
 			const safety = job.result.safety;
-			restore.phase = 'done';
+			restore.phase = 'done'; syncTask();
 			const moved = siteKey( r.from ) !== siteKey( r.to );
 			let done;
 			let title;
@@ -4028,7 +4364,7 @@
 			] );
 			return;
 		}
-		restore.phase = 'failed';
+		restore.phase = 'failed'; syncTask();
 		showImportFailure( view, job, restore.mine );
 	}
 
@@ -4369,6 +4705,7 @@
 		const open = restore;
 		restore = null;
 		$( 'siteferry-restore' ).hidden = true;
+		syncTask();
 		if ( open && open.job && ( open.phase === 'ready' || open.phase === 'check' || open.phase === 'fetch' ) ) {
 			// Only checked, nothing changed: the restore leaves no entry in History.
 			await cancelJob( open.job.id, open.job.token, true );
@@ -4713,7 +5050,7 @@
 	let receivePoll = null;
 	let moveModeChosen = false;
 
-	/** "Move a site": the sending or the receiving side, one at a time. */
+	/** "Move a site straight from server to server": the sending or the receiving side, one at a time. */
 	function setMoveMode( mode ) {
 		const radio = document.querySelector( 'input[name=siteferry_move_mode][value=' + mode + ']' );
 		if ( radio ) {
@@ -4752,7 +5089,7 @@
 					field.select();
 					try {
 						await navigator.clipboard.writeText( data.key );
-						notice( __( 'The key is copied. Paste it on the old site, under "Move a site".', 'siteferry' ), 'success' );
+						notice( __( 'The key is copied. Paste it on the old site, under "Restore or move".', 'siteferry' ), 'success' );
 					} catch ( e ) {
 						document.execCommand( 'copy' );
 					}
@@ -4796,7 +5133,6 @@
 				el( 'p', { class: 'sf-actions' }, [ button( __( 'Move it here', 'siteferry' ), () => {
 					const item = items().find( ( entry ) => entry.name === name );
 					if ( item ) {
-						toggleDrawer( 'move', false );
 						openRestore( item );
 					}
 				}, 'button button-primary' ) ] )
@@ -4805,7 +5141,7 @@
 		}
 		if ( data.state === 'waiting' || data.state === 'receiving' ) {
 			nodes.push( el( 'p', { class: 'sf-actions' }, [ button( __( 'Cancel the key', 'siteferry' ), async () => loadReceive( await api( 'DELETE', 'receive' ) ), 'button sf-quiet' ) ] ) );
-			receivePoll = setTimeout( () => ! $( 'siteferry-move' ).hidden && loadReceive( data.key ? { ...data, key: data.key } : null ), 5000 );
+			receivePoll = setTimeout( () => currentTab === 'restore' && loadReceive( data.key ? { ...data, key: data.key } : null ), 5000 );
 		} else {
 			nodes.push( el( 'p', { class: 'sf-actions' }, [ make ] ) );
 		}
@@ -4868,7 +5204,6 @@
 	}
 
 	async function startMove( key, keepLocal, site ) {
-		toggleDrawer( 'move', false );
 		const view = progressView( 'siteferry-job-progress', [ __( 'This site', 'siteferry' ), hostOf( site ) ] );
 		view.start( __( 'Backing up this site for the move...', 'siteferry' ) );
 		try {
@@ -4926,16 +5261,14 @@
 		$( 'siteferry-contents-result' ).hidden = true;
 		$( 'siteferry-contents-body' ).replaceChildren( el( 'p', { class: 'sf-contents-wait', text: __( 'Reading the list of files in the backup...', 'siteferry' ) } ) );
 		renderPicks();
-		const panel = $( 'siteferry-contents' );
-		panel.hidden = false;
-		panel.scrollIntoView( { block: 'start' } );
-		panel.focus( { preventScroll: true } );
+		openTask( 'siteferry-contents' );
 		browse( '' );
 	}
 
 	function closeContents() {
 		inside = null;
 		$( 'siteferry-contents' ).hidden = true;
+		syncTask();
 	}
 
 	// ------------------------------------------------------------ Compare two backups
@@ -4952,11 +5285,9 @@
 	async function extractSite( item ) {
 		closeMenus();
 		closePanels( 'compare' );
-		const panel = $( 'siteferry-compare' );
 		const body = $( 'siteferry-compare-body' );
 		$( 'siteferry-compare-title' ).textContent = __( 'Take one site out of this network backup', 'siteferry' );
-		panel.hidden = false;
-		panel.scrollIntoView( { block: 'start' } );
+		openTask( 'siteferry-compare' );
 		body.replaceChildren( el( 'p', { class: 'sf-lead', text: __( 'Reading the backup...', 'siteferry' ) } ) );
 		let sites;
 		try {
@@ -5004,15 +5335,12 @@
 		closeMenus();
 		closePanels( 'compare' );
 		comparing = { item, seq: 0 };
-		const panel = $( 'siteferry-compare' );
 		$( 'siteferry-compare-title' ).textContent = sprintf(
 			/* translators: %s: name of the backup */
 			__( 'Compare %s with…', 'siteferry' ),
 			item.title || when( item.time )
 		);
-		panel.hidden = false;
-		panel.scrollIntoView( { block: 'start' } );
-		panel.focus( { preventScroll: true } );
+		openTask( 'siteferry-compare' );
 		if ( other ) {
 			runCompare( item, other );
 			return;
@@ -5049,6 +5377,7 @@
 	function closeCompare() {
 		comparing = null;
 		$( 'siteferry-compare' ).hidden = true;
+		syncTask();
 	}
 
 	/** An unlock token for a password-protected backup ('' when none is needed, null when cancelled). */
@@ -5340,15 +5669,14 @@
 	 * Shift+click picks two to compare).
 	 */
 	async function renderTimeline() {
-		const wrap = $( 'siteferry-timeline-wrap' );
 		const box = $( 'siteferry-timeline' );
 		const toggle = $( 'siteferry-timeline-toggle' );
 		const all = items().filter( ( item ) => item.time );
-		wrap.hidden = all.length < 2;
-		const on = timelineOn() && ! wrap.hidden;
+		toggle.hidden = all.length < 2;
+		const on = timelineOn() && ! toggle.hidden;
 		box.hidden = ! on;
 		toggle.setAttribute( 'aria-expanded', on ? 'true' : 'false' );
-		toggle.lastChild.textContent = ' ' + ( on ? __( 'Hide timeline', 'siteferry' ) : __( 'Show timeline', 'siteferry' ) );
+		toggle.lastChild.textContent = ' ' + ( on ? __( 'Hide timeline', 'siteferry' ) : __( 'Timeline', 'siteferry' ) );
 		if ( ! on ) {
 			return;
 		}
@@ -5477,11 +5805,7 @@
 
 	/** Shows a backup's row in the list (clearing a filter that hides it) and focuses it. */
 	function showRow( item ) {
-		let li = $( 'siteferry-backups' ).querySelector( '[data-name="' + CSS.escape( item.name ) + '"]' );
-		if ( ! li ) {
-			clearFilter();
-			li = $( 'siteferry-backups' ).querySelector( '[data-name="' + CSS.escape( item.name ) + '"]' );
-		}
+		const li = rowOf( item.name );
 		if ( ! li ) {
 			return;
 		}
@@ -6066,9 +6390,9 @@
 
 	// ------------------------------------------------------------ schedule
 
-	async function loadSchedule() {
+	async function loadSchedule( given ) {
 		try {
-			schedule = await api( 'GET', 'schedule' );
+			schedule = given || ( await api( 'GET', 'schedule' ) );
 		} catch ( error ) {
 			$( 'siteferry-schedule-line' ).hidden = true;
 			return;
@@ -6161,7 +6485,22 @@
 		renderScheduleWhere( true );
 		syncScheduleForm();
 		renderScheduleStatus();
-		loadKeepPreview();
+		savedSchedule = JSON.stringify( collectSchedule() );
+		syncSaveBar();
+		if ( currentTab === 'schedule' ) {
+			loadKeepPreview();
+		}
+	}
+
+	let savedSchedule = ''; // The form as it was filled in, to tell whether something changed.
+
+	/** The bar at the end of the Automatic page: whether there is something to save. */
+	function syncSaveBar() {
+		const dirty = !! schedule && JSON.stringify( collectSchedule() ) !== savedSchedule;
+		$( 'siteferry-savebar' ).classList.toggle( 'is-dirty', dirty );
+		$( 'siteferry-savebar-text' ).textContent = dirty ? __( 'You have changes that are not saved yet.', 'siteferry' ) : __( 'All changes are saved.', 'siteferry' );
+		$( 'siteferry-schedule-revert' ).hidden = ! dirty;
+		$( 'siteferry-savebar' ).querySelector( 'button[type=submit]' ).disabled = ! dirty;
 	}
 
 	let keepTimer = null;
@@ -6305,77 +6644,6 @@
 		}
 		meter.ok = ! meter.missing.length;
 		return meter;
-	}
-
-	/** A place a backup is in, by name: "this server" or the storage's short name. */
-	function placeName( place ) {
-		if ( place === 'local' ) {
-			return __( 'this server', 'siteferry' );
-		}
-		const target = destination( place );
-		return target ? target.short : place;
-	}
-
-	/** Opens "Automatic backups" at "Where it goes", with this place's tick box in focus. */
-	function openWhere( place ) {
-		toggleDrawer( 'schedule', true );
-		const box = $( 'siteferry-schedule-where' );
-		const input = box.querySelector( place === 'local' ? 'input[name=keep_local]' : 'input[name=send_to][value="' + CSS.escape( place ) + '"]' );
-		box.scrollIntoView( { block: 'center' } );
-		if ( input ) {
-			input.focus( { preventScroll: true } );
-		}
-	}
-
-	/**
-	 * How safe scheduled backups are, in plain words, with the one step that would help most. Safe
-	 * means the 3-2-1 rule: three copies, on two kinds of storage, one away from this server.
-	 *
-	 * @param {Object} copies The meter of the places the settings send each backup to.
-	 */
-	function protectionLine( copies ) {
-		const places = copies.places || [];
-		const names = places.map( placeName );
-		const spare = destinations.filter( ( d ) => d.ready && places.indexOf( d.id ) === -1 );
-		const line = el( 'span', { class: 'sf-protect' } );
-		line.title = __( 'Safe means three copies, on two kinds of storage, one of them away from this server (the 3-2-1 rule).', 'siteferry' );
-		if ( ! names.length ) {
-			return line;
-		}
-		if ( copies.ok ) {
-			line.appendChild(
-				el( 'span', {
-					class: 'sf-chip is-good',
-					/* translators: %s: where the backups are kept, such as this server, Google Drive and Dropbox */
-					text: sprintf( __( 'Well protected: kept on %s', 'siteferry' ), listOf( names ) ),
-				} )
-			);
-			return line;
-		}
-		let hint;
-		if ( names.length > 1 ) {
-			/* translators: %s: where the backups are kept, such as this server and Dropbox */
-			line.appendChild( el( 'span', { class: 'sf-chip', text: sprintf( __( 'Kept on %s', 'siteferry' ), listOf( names ) ) } ) );
-			hint = __( 'A third copy somewhere else makes them safer.', 'siteferry' );
-		} else {
-			/* translators: %s: where the backups are kept, such as this server or Dropbox */
-			line.appendChild( el( 'span', { class: 'sf-chip is-warn', text: sprintf( __( 'Only on %s', 'siteferry' ), names[ 0 ] ) } ) );
-			hint = copies.one ? __( 'If that storage loses them, there is no other copy.', 'siteferry' ) : __( 'If this server fails or is hacked, the backups are lost with it.', 'siteferry' );
-		}
-		line.appendChild( el( 'span', { class: 'sf-protect-hint', text: hint } ) );
-		let action;
-		if ( spare.length ) {
-			/* translators: %s: name of a storage, such as Google Drive */
-			action = button( sprintf( __( 'Also send them to %s', 'siteferry' ), spare[ 0 ].short ), () => openWhere( spare[ 0 ].id ), 'button-link sf-protect-action' );
-		} else if ( ! copies.one ) {
-			action = button( __( 'Add cloud storage', 'siteferry' ), () => showTab( 'storage' ), 'button-link sf-protect-action' );
-		} else if ( places.indexOf( 'local' ) === -1 ) {
-			action = button( __( 'Keep a copy on this server too', 'siteferry' ), () => openWhere( 'local' ), 'button-link sf-protect-action' );
-		} else {
-			action = button( __( 'Add another storage', 'siteferry' ), () => showTab( 'storage' ), 'button-link sf-protect-action' );
-		}
-		line.appendChild( action );
-		return line;
 	}
 
 	/** What a meter counts, in words: "2 copies", "1 kind of storage", "1 away from this server". */
@@ -6583,17 +6851,20 @@
 		return text;
 	}
 
-	/** The line under "Back up now": the schedule, the next and the last run. */
+	/** The line under "Back up now": whether backups are made by themselves, and when the next is. */
 	function renderScheduleLine() {
 		const line = $( 'siteferry-schedule-line' );
 		const s = schedule.settings;
-		const open = () => toggleDrawer( 'schedule', true );
+		const state = $( 'siteferry-schedule-state' );
+		if ( state ) {
+			state.textContent = s.enabled ? __( 'On', 'siteferry' ) : __( 'Off', 'siteferry' );
+			state.className = 'sf-tab-state' + ( s.enabled ? ' is-on' : '' );
+			state.hidden = false;
+		}
+		const open = ( text ) => ( can( 'settings' ) ? [ ' ', button( text, () => showTab( 'schedule' ), 'sf-harbour-link' ) ] : [] );
 		const parts = [];
-		if ( ! s.enabled ) {
-			// (The Schedule button above sets one up.)
-			parts.push( el( 'span', { class: 'sf-chip', text: __( 'Automatic backups off', 'siteferry' ) } ) );
-		} else {
-			parts.push( el( 'span', { class: 'sf-chip is-good', text: __( 'Automatic backups on', 'siteferry' ) } ), ' ' + describeSchedule( s ) );
+		if ( s.enabled ) {
+			parts.push( el( 'strong', { text: __( 'Automatic backups are on:', 'siteferry' ) } ), ' ' + describeSchedule( s ) );
 			if ( schedule.next ) {
 				/* translators: %s: when the next scheduled backup runs, such as tomorrow, 3:00 AM */
 				parts.push( ' ' + sprintf( __( 'Next: %s.', 'siteferry' ), nextRun() ) );
@@ -6608,48 +6879,21 @@
 						)
 				);
 			}
-			parts.push( ' ', button( __( 'Change', 'siteferry' ), open, 'button sf-quiet sf-quiet-small' ) );
-			// How safe the backups these settings make are, in plain words, and what would help most.
-			if ( schedule.copies && schedule.copies.planned ) {
-				parts.push( protectionLine( schedule.copies.planned ) );
-			}
-		}
-		if ( s.before_updates ) {
-			parts.push( el( 'span', { class: 'sf-schedule-last', text: __( 'A backup is also made before WordPress, a plugin or a theme updates.', 'siteferry' ) } ) );
-		}
-		if ( s.before_plugin_delete || s.before_theme_delete || s.before_theme_switch ) {
-			parts.push( el( 'span', { class: 'sf-schedule-last', text: __( 'A quick backup is also made before a plugin or theme is deleted or the theme is switched.', 'siteferry' ) } ) );
-		}
-		const last = schedule.last;
-		if ( last ) {
-			const failed = last.status !== 'done';
-			const at = when( last.time, true );
-			let text;
-			if ( failed && last.status === 'skipped' ) {
+			if ( schedule.last && schedule.last.status === 'skipped' ) {
 				/* translators: 1: when, such as today, 3:00 AM, 2: the reason */
-				text = sprintf( __( 'Last scheduled backup %1$s: skipped. %2$s', 'siteferry' ), at, last.message );
-			} else if ( failed ) {
-				/* translators: 1: when, such as today, 3:00 AM, 2: error message */
-				text = sprintf( __( 'Last scheduled backup %1$s: failed. %2$s', 'siteferry' ), at, last.message );
-			} else if ( last.where ) {
-				/* translators: 1: when, such as today, 3:00 AM, 2: where it is stored, such as Dropbox */
-				text = sprintf( __( 'Last scheduled backup %1$s: done, stored on %2$s.', 'siteferry' ), at, last.where );
-			} else {
-				/* translators: %s: when, such as today, 3:00 AM */
-				text = sprintf( __( 'Last scheduled backup %s: done.', 'siteferry' ), at );
+				parts.push( ' ' + sprintf( __( 'Last scheduled backup %1$s: skipped. %2$s', 'siteferry' ), when( schedule.last.time, true ), schedule.last.message ) );
 			}
-			parts.push( el( 'span', { class: 'sf-schedule-last' + ( failed ? ' is-bad' : '' ), text } ) );
+			parts.push( ...open( __( 'Change', 'siteferry' ) ) );
+		} else {
+			parts.push( el( 'strong', { text: __( 'Automatic backups are off.', 'siteferry' ) } ), ' ' + __( 'This site is only backed up when you do it.', 'siteferry' ), ...open( __( 'Turn them on', 'siteferry' ) ) );
 		}
-		line.replaceChildren( ...parts );
-		// Off and nothing to report: the Schedule button says so on its own.
-		line.hidden = ! s.enabled && ! s.before_updates && ! s.before_plugin_delete && ! s.before_theme_delete && ! s.before_theme_switch && ! last;
-		const state = $( 'siteferry-schedule-state' );
-		state.textContent = s.enabled ? __( 'On', 'siteferry' ) : __( 'Off', 'siteferry' );
-		state.className = 'sf-btn-state' + ( s.enabled ? ' is-on' : '' );
-		state.hidden = false;
+		line.replaceChildren( el( 'span', { class: 'dashicons dashicons-clock', 'aria-hidden': 'true' } ), el( 'span', {}, parts ) );
+		line.classList.toggle( 'is-on', !! s.enabled );
+		line.hidden = false;
+		renderSoon(); // A failed run also shows at the top.
 	}
 
-	/** Next and last run inside the drawer. */
+	/** Next and last run, under the switch of the Automatic page. */
 	function renderScheduleStatus() {
 		const box = $( 'siteferry-schedule-status' );
 		const s = schedule.settings;
@@ -6662,7 +6906,24 @@
 			/* translators: %d: number of scheduled backups kept */
 			bits.push( sprintf( _n( '%d scheduled backup kept so far.', '%d scheduled backups kept so far.', schedule.kept, 'siteferry' ), schedule.kept ) );
 		}
-		box.textContent = bits.join( ' ' );
+		const last = schedule.last;
+		if ( last ) {
+			const at = when( last.time, true );
+			if ( last.status === 'skipped' ) {
+				/* translators: 1: when, such as today, 3:00 AM, 2: the reason */
+				bits.push( sprintf( __( 'Last scheduled backup %1$s: skipped. %2$s', 'siteferry' ), at, last.message ) );
+			} else if ( last.status !== 'done' ) {
+				/* translators: 1: when, such as today, 3:00 AM, 2: error message */
+				bits.push( sprintf( __( 'Last scheduled backup %1$s: failed. %2$s', 'siteferry' ), at, last.message ) );
+			} else if ( last.where ) {
+				/* translators: 1: when, such as today, 3:00 AM, 2: where it is stored, such as Dropbox */
+				bits.push( sprintf( __( 'Last scheduled backup %1$s: done, stored on %2$s.', 'siteferry' ), at, last.where ) );
+			} else {
+				/* translators: %s: when, such as today, 3:00 AM */
+				bits.push( sprintf( __( 'Last scheduled backup %s: done.', 'siteferry' ), at ) );
+			}
+		}
+		box.textContent = bits.join( ' ' ) || __( 'This site is backed up by itself, at a set time. Nobody needs to be logged in.', 'siteferry' );
 		renderRecheckLine();
 
 		const update = schedule.last_update;
@@ -6801,7 +7062,7 @@
 			scheduleResult( false, sprintf( __( 'Not saved: %s', 'siteferry' ), error.message ) );
 			return false;
 		} finally {
-			submit.disabled = false;
+			syncSaveBar();
 		}
 	}
 
@@ -6815,7 +7076,6 @@
 			}
 			const result = await api( 'POST', 'schedule/run' );
 			schedule = result;
-			toggleDrawer( 'schedule', false );
 			watchScheduled( result.job );
 		} catch ( error ) {
 			/* translators: %s: error message */
@@ -7006,12 +7266,28 @@
 
 	// ------------------------------------------------------------ page
 
+	/** Shows a part of the page. What it needs is asked for when it is first looked at. */
 	function showTab( name ) {
-		document.querySelectorAll( '.siteferry .nav-tab' ).forEach( ( tab ) => {
+		const tabs = Array.from( document.querySelectorAll( '.siteferry .nav-tab' ) );
+		if ( ! tabs.some( ( tab ) => tab.dataset.tab === name ) ) {
+			name = 'backups';
+		}
+		closePanels( '' );
+		if ( restore ) {
+			parked = true; // Still running: it goes on, and a bar leads back to it.
+		}
+		syncTask();
+		const changed = currentTab !== name;
+		currentTab = name;
+		tabs.forEach( ( tab ) => {
 			const active = tab.dataset.tab === name;
 			tab.classList.toggle( 'nav-tab-active', active );
 			if ( active ) {
 				tab.setAttribute( 'aria-current', 'page' );
+				const nav = tab.parentElement;
+				if ( nav.scrollWidth > nav.clientWidth ) {
+					nav.scrollLeft = tab.offsetLeft - ( nav.clientWidth - tab.offsetWidth ) / 2; // In view on a phone.
+				}
 			} else {
 				tab.removeAttribute( 'aria-current' );
 			}
@@ -7019,48 +7295,44 @@
 		document.querySelectorAll( '.siteferry-panel' ).forEach( ( panel ) => {
 			panel.hidden = panel.dataset.panel !== name;
 		} );
-		if ( name === 'backups' ) {
+		if ( name === 'backups' && listedAt && Date.now() - listedAt > FRESH_FOR * 1000 ) {
 			loadBackups();
-		}
-		if ( name === 'activity' ) {
+		} else if ( name === 'backups' ) {
+			renderSoon(); // (The timeline can only be measured while it is visible.)
+		} else if ( name === 'schedule' && schedule && ! $( 'siteferry-keep-preview' ).children.length ) {
+			loadKeepPreview();
+		} else if ( name === 'restore' ) {
+			loadReceive();
+			loadDriveFound();
+		} else if ( name === 'activity' ) {
 			loadJobs();
 		}
-		if ( window.location.hash !== '#' + name ) {
-			window.history.replaceState( null, '', '#' + name );
+		if ( tabFor( window.location.hash.replace( '#', '' ) ) !== name ) {
+			window.history.pushState( null, '', '#' + name ); // The browser's Back goes to the part before.
+		}
+		if ( changed && window.pageYOffset > 0 ) {
+			window.scrollTo( 0, 0 );
 		}
 		markMenu( name );
 	}
 
-	/** The tab a link's hash asks for: a tab, an older name of one, or a drawer's tab; '' for none. */
+	/** The tab a link's hash asks for: a tab, or an older name of one; '' for none. */
 	function tabFor( hash ) {
-		if ( DRAWER_LINKS[ hash ] ) {
-			return 'backups';
-		}
 		const tab = OLD_TABS[ hash ] || hash;
-		return TABS.indexOf( tab ) === -1 ? '' : tab;
+		return document.querySelector( '.siteferry .nav-tab[data-tab="' + CSS.escape( tab ) + '"]' ) ? tab : '';
 	}
 
-	/** Opens the drawer a link's hash asks for (#schedule, #move, ...) and brings it into view. */
-	function openDrawerLink( hash ) {
-		const drawer = DRAWER_LINKS[ hash ];
-		const toggle = drawer ? $( 'siteferry-' + drawer + '-toggle' ) : null;
-		if ( ! toggle || toggle.offsetParent === null ) {
-			return; // Not on this site, or not for this user.
-		}
-		toggleDrawer( drawer, true );
-		const top = toggle.getBoundingClientRect().top;
-		if ( top < 40 || top > window.innerHeight - 120 ) {
-			window.scrollTo( { top: Math.max( 0, top + window.pageYOffset - 60 ) } );
-		}
-		markMenu( hash );
-	}
-
-	/** Shows what a changed hash asks for (the WordPress menu's items link to parts of the page). */
+	/** Shows what a hash asks for: a part of the page, and the section of it (#move, #staging, ...). */
 	function followHash( hash ) {
 		const tab = tabFor( hash );
-		if ( tab ) {
+		if ( ! tab ) {
+			return;
+		}
+		if ( tab !== currentTab ) {
 			showTab( tab );
-			openDrawerLink( hash );
+		}
+		if ( hash !== tab ) {
+			toggleDrawer( hash, true );
 		}
 	}
 
@@ -7070,7 +7342,7 @@
 		if ( ! links.length ) {
 			return;
 		}
-		const part = ( OLD_TABS[ hash ] || hash ) === 'activity' ? 'history' : hash;
+		const part = hash === 'activity' ? 'history' : hash;
 		const match = links.find( ( link ) => ( link.getAttribute( 'href' ) || '' ).split( '#' )[ 1 ] === part ) || links.find( ( link ) => ( link.getAttribute( 'href' ) || '' ).indexOf( '#' ) === -1 );
 		links.forEach( ( link ) => {
 			const on = link === match;
@@ -7084,12 +7356,67 @@
 		} );
 	}
 
+	const TASKS = [ 'siteferry-contents', 'siteferry-compare', 'siteferry-restore' ];
+
 	/**
-	 * One panel at a time: opening a drawer, Browse files or the restore panel closes the others.
-	 * A restore that is running (or downloading its backup) stays open.
-	 *
-	 * @param {string} keep 'drawers', 'contents' or 'restore'.
+	 * Browsing a backup, comparing two and restoring are tasks: one at a time, in place of the tab
+	 * they were started from, with a way back to it.
 	 */
+	function openTask( id ) {
+		if ( $( 'siteferry-task' ).hidden ) {
+			taskScroll = window.pageYOffset;
+		}
+		if ( id === 'siteferry-restore' ) {
+			parked = false;
+		} else if ( restore ) {
+			parked = true;
+		}
+		$( id ).hidden = false;
+		syncTask();
+		window.scrollTo( 0, 0 );
+		$( id ).focus( { preventScroll: true } );
+	}
+
+	/** Shows the open task instead of the tabs' contents, or the tab again (where it was scrolled to). */
+	function syncTask() {
+		const box = $( 'siteferry-task' );
+		const running = ! $( 'siteferry-restore' ).hidden;
+		if ( ! running ) {
+			parked = false;
+		}
+		$( 'siteferry-restore' ).classList.toggle( 'is-parked', parked );
+		$( 'siteferry-parked' ).hidden = ! ( running && parked );
+		if ( restore ) {
+			const over = restore.phase === 'done' || restore.phase === 'failed';
+			$( 'siteferry-parked' ).children[ 1 ].textContent = over ? __( 'The restore has ended', 'siteferry' ) : __( 'A restore is in progress', 'siteferry' );
+			$( 'siteferry-parked' ).classList.toggle( 'is-over', over );
+		}
+		const open = TASKS.some( ( id ) => ! $( id ).hidden && ! ( id === 'siteferry-restore' && parked ) );
+		const was = ! box.hidden;
+		box.hidden = ! open;
+		$( 'siteferry' ).classList.toggle( 'is-task', open );
+		if ( was && ! open ) {
+			window.scrollTo( 0, taskScroll );
+			taskScroll = 0;
+		}
+	}
+
+	/** Back from a task. A restore that is running goes on; one that was only checked is cancelled. */
+	function leaveTask() {
+		closePanels( '' );
+		if ( restore ) {
+			parked = true;
+			syncTask();
+		}
+	}
+
+	/** Back to the restore that was put aside. */
+	function showRestore() {
+		closePanels( 'restore' );
+		openTask( 'siteferry-restore' );
+	}
+
+	/** Closes the open tasks but one ('contents', 'compare' or 'restore'), and Backup options. */
 	function closePanels( keep ) {
 		[ 'siteferry-job-progress', 'siteferry-upload-progress' ].forEach( ( id ) => {
 			const box = $( id );
@@ -7097,13 +7424,11 @@
 				box.hidden = true; // A finished backup or upload makes room.
 			}
 		} );
-		if ( keep !== 'drawers' ) {
-			toggleDrawer( null );
-		}
-		if ( keep !== 'contents' && inside ) {
+		toggleDrawer( 'options', false );
+		if ( keep !== 'contents' && ! $( 'siteferry-contents' ).hidden ) {
 			closeContents();
 		}
-		if ( keep !== 'compare' && comparing ) {
+		if ( keep !== 'compare' && ! $( 'siteferry-compare' ).hidden ) {
 			closeCompare();
 		}
 		if ( keep !== 'restore' && restore && restore.phase !== 'running' && restore.phase !== 'fetch' ) {
@@ -7111,45 +7436,69 @@
 		}
 	}
 
-	/** Opens or closes one of the drawers (Backup options, Restore from a file, ...), one at a time. */
-	function toggleDrawer( which, force ) {
-		const drawers = {
-			options: [ 'siteferry-export-form', 'siteferry-options-toggle' ],
-			upload: [ 'siteferry-upload', 'siteferry-upload-toggle' ],
-			schedule: [ 'siteferry-schedule-form', 'siteferry-schedule-toggle' ],
-			move: [ 'siteferry-move', 'siteferry-move-toggle' ],
-			staging: [ 'siteferry-staging', 'siteferry-staging-toggle' ],
-			checklist: [ 'siteferry-checklist', 'siteferry-checklist-toggle' ],
-			access: [ 'siteferry-access', 'siteferry-access-toggle' ],
-		};
-		Object.keys( drawers ).forEach( ( key ) => {
-			const [ panel, toggle ] = drawers[ key ];
-			if ( ! $( panel ) ) {
-				return; // Not on this site (a network has no roles to give access to).
+	/** Opens (or closes) Backup options, or shows one section of a part of the page. */
+	function toggleDrawer( which, open ) {
+		if ( which === 'options' ) {
+			const sheet = $( 'siteferry-options' );
+			if ( open === sheet.open || ! can( 'backup' ) ) {
+				return;
 			}
-			const open = key === which ? ( force === undefined ? $( panel ).hidden : force ) : false;
-			$( panel ).hidden = ! open;
-			$( toggle ).setAttribute( 'aria-expanded', open ? 'true' : 'false' );
-			$( toggle ).classList.toggle( 'is-open', open );
-		} );
-		if ( which === 'move' && ! $( 'siteferry-move' ).hidden ) {
-			loadReceive();
+			if ( ! open ) {
+				sheet.close();
+				return;
+			}
+			$( 'siteferry-options-message' ).hidden = true;
+			sheet.showModal();
+			if ( ! tablesLoaded ) {
+				loadTables(); // Listed and measured once the options are opened, not on every page load.
+			}
+			if ( ! space ) {
+				loadSpace( false );
+			}
+			return;
 		}
-		if ( which === 'staging' && ! $( 'siteferry-staging' ).hidden && ! stagingBusy ) {
+		const tab = tabFor( which );
+		if ( ! open || ! tab ) {
+			return;
+		}
+		if ( tab !== currentTab ) {
+			showTab( tab );
+		}
+		const section = $( 'siteferry-' + which );
+		if ( ! section ) {
+			return; // Not on this site (a network has no roles to give access to).
+		}
+		if ( section.tagName === 'DETAILS' ) {
+			section.open = true; // Opening it loads it.
+		}
+		section.scrollIntoView( { block: which === 'upload' ? 'nearest' : 'start' } );
+		if ( which === 'drive' ) {
+			$( 'siteferry-drive-pick' ).focus( { preventScroll: true } );
+		}
+	}
+
+	/** A tool loads what it shows when it is opened. */
+	function toolOpened( event ) {
+		if ( ! event.target.open ) {
+			return;
+		}
+		if ( event.target.id === 'siteferry-staging' && ! stagingBusy ) {
 			loadStaging();
-		}
-		if ( which === 'checklist' && ! $( 'siteferry-checklist' ).hidden && ! checklistBusy ) {
+		} else if ( event.target.id === 'siteferry-checklist' && ! checklistBusy ) {
 			loadChecklist();
-		}
-		if ( which === 'access' && $( 'siteferry-access' ) && ! $( 'siteferry-access' ).hidden ) {
+		} else if ( event.target.id === 'siteferry-access' ) {
 			loadAccess();
 		}
-		if ( which === 'options' && ! $( 'siteferry-export-form' ).hidden && ! space ) {
-			loadSpace( false ); // Measured once the options are opened, not on every page load.
-		}
-		if ( which && drawers[ which ] && $( drawers[ which ][ 0 ] ) && ! $( drawers[ which ][ 0 ] ).hidden ) {
-			closePanels( 'drawers' );
-		}
+	}
+
+	/** Shows the test of the backup password, inside its folded section. */
+	function showPasswordTest() {
+		showTab( 'schedule' );
+		syncScheduleForm();
+		const input = $( 'siteferry-password-test' );
+		input.closest( '.sf-fold' ).open = true;
+		input.scrollIntoView( { block: 'center' } );
+		input.focus();
 	}
 
 	// ------------------------------------------------------------ Who can use SiteFerry
@@ -7526,10 +7875,7 @@
 			el( 'p', { class: 'sf-actions' }, [
 				button(
 					__( 'Run the checklist', 'siteferry' ),
-					() => {
-						toggleDrawer( 'checklist', true );
-						$( 'siteferry-checklist' ).scrollIntoView( { block: 'nearest' } );
-					},
+					() => toggleDrawer( 'checklist', true ),
 					'button button-primary'
 				),
 				button( __( 'Dismiss', 'siteferry' ), dismissChecklistCard, 'button sf-quiet' ),
@@ -7661,10 +8007,10 @@
 	}
 
 	/** Offers to resume (or cancel) a job that was running when the page was left. */
-	async function checkActiveJob() {
+	async function checkActiveJob( given ) {
 		let status;
 		try {
-			status = await api( 'GET', 'status' );
+			status = given || ( await api( 'GET', 'status' ) );
 		} catch ( error ) {
 			/* translators: %s: error message */
 			notice( sprintf( __( 'SiteFerry cannot reach its REST API: %s', 'siteferry' ), error.message ), 'error' );
@@ -7719,7 +8065,7 @@
 				$( 'siteferry-restore-advanced' ).hidden = true;
 				$( 'siteferry-import-cancel' ).hidden = active.status !== 'waiting';
 				setConfirm( false );
-				$( 'siteferry-restore' ).hidden = false;
+				openTask( 'siteferry-restore' );
 				const view = progressView( 'siteferry-import-progress', [ __( 'Backup', 'siteferry' ), __( 'This site', 'siteferry' ) ] );
 				view.start( __( 'Resuming...', 'siteferry' ) );
 				await continueImport( view, 0 );
@@ -7750,19 +8096,22 @@
 		$( 'siteferry-export-form' ).addEventListener( 'change', choicesChanged );
 		$( 'siteferry-options-defaults' ).addEventListener( 'click', useDefaultChoices );
 		$( 'siteferry-options-save' ).addEventListener( 'click', saveChoices );
-		$( 'siteferry-options-toggle' ).addEventListener( 'click', () => toggleDrawer( 'options' ) );
-		$( 'siteferry-options-close' ).addEventListener( 'click', () => {
-			toggleDrawer( 'options', false );
-			$( 'siteferry-options-toggle' ).focus();
+		$( 'siteferry-options-toggle' ).addEventListener( 'click', () => toggleDrawer( 'options', true ) );
+		$( 'siteferry-options-close' ).addEventListener( 'click', () => toggleDrawer( 'options', false ) );
+		$( 'siteferry-options' ).addEventListener( 'click', ( event ) => {
+			if ( event.target === event.currentTarget ) {
+				toggleDrawer( 'options', false ); // A click beside the sheet.
+			}
 		} );
-		$( 'siteferry-upload-toggle' ).addEventListener( 'click', () => toggleDrawer( 'upload' ) );
-		$( 'siteferry-schedule-toggle' ).addEventListener( 'click', () => toggleDrawer( 'schedule' ) );
-		$( 'siteferry-move-toggle' ).addEventListener( 'click', () => toggleDrawer( 'move' ) );
-		$( 'siteferry-staging-toggle' ).addEventListener( 'click', () => toggleDrawer( 'staging' ) );
-		$( 'siteferry-checklist-toggle' ).addEventListener( 'click', () => toggleDrawer( 'checklist' ) );
+		document.querySelectorAll( '.sf-tool' ).forEach( ( tool ) => tool.addEventListener( 'toggle', toolOpened ) );
+		$( 'siteferry-task-back' ).addEventListener( 'click', leaveTask );
+		$( 'siteferry-parked' ).addEventListener( 'click', showRestore );
+		$( 'siteferry-show-all' ).addEventListener( 'click', () => {
+			showAllRows = true;
+			renderList();
+		} );
 		$( 'siteferry-checklist-run' ).addEventListener( 'click', () => loadChecklist() );
-		if ( $( 'siteferry-access-toggle' ) ) {
-			$( 'siteferry-access-toggle' ).addEventListener( 'click', () => toggleDrawer( 'access' ) );
+		if ( $( 'siteferry-access' ) ) {
 			$( 'siteferry-access-form' ).addEventListener( 'submit', saveAccess );
 			$( 'siteferry-access-rows' ).addEventListener( 'change', syncAccess );
 		}
@@ -7783,10 +8132,7 @@
 				setMoveMode( input.value );
 			} )
 		);
-		$( 'siteferry-schedule-close' ).addEventListener( 'click', () => {
-			toggleDrawer( 'schedule', false );
-			$( 'siteferry-schedule-toggle' ).focus();
-		} );
+		$( 'siteferry-schedule-revert' ).addEventListener( 'click', fillScheduleForm );
 		$( 'siteferry-schedule-form' ).addEventListener( 'submit', saveSchedule );
 		$( 'siteferry-schedule-form' ).addEventListener( 'change', syncScheduleForm );
 		$( 'siteferry-schedule-form' ).addEventListener( 'change', ( event ) => {
@@ -7795,11 +8141,14 @@
 			}
 		} );
 		const scheduleForm = $( 'siteferry-schedule-form' );
+		scheduleForm.addEventListener( 'input', syncSaveBar );
+		scheduleForm.addEventListener( 'change', syncSaveBar );
 		if ( scheduleForm.querySelector( '[data-role=encrypt-advice]' ) ) {
 			scheduleForm.querySelector( '[data-role=encrypt-advice-yes]' ).addEventListener( 'click', () => {
 				scheduleForm.elements.encrypt.checked = true;
 				passwordState.touched = true;
 				syncScheduleForm();
+				syncSaveBar();
 				scheduleForm.elements.password.focus();
 			} );
 			scheduleForm.querySelector( '[data-role=encrypt-advice-no]' ).addEventListener( 'click', () => {
@@ -7824,12 +8173,7 @@
 		$( 'siteferry-review-later' ).addEventListener( 'click', () => answerReview( 'later' ) );
 		$( 'siteferry-review-never' ).addEventListener( 'click', () => answerReview( 'never' ) );
 		if ( $( 'siteferry-password-reminder' ) ) {
-			$( 'siteferry-password-reminder-test' ).addEventListener( 'click', () => {
-				toggleDrawer( 'schedule', true );
-				syncScheduleForm();
-				$( 'siteferry-password-test' ).scrollIntoView( { block: 'center' } );
-				$( 'siteferry-password-test' ).focus();
-			} );
+			$( 'siteferry-password-reminder-test' ).addEventListener( 'click', showPasswordTest );
 			$( 'siteferry-password-reminder-later' ).addEventListener( 'click', () => {
 				$( 'siteferry-password-reminder' ).hidden = true;
 				api( 'DELETE', 'schedule/password-reminder' ).catch( () => {} );
@@ -7853,8 +8197,7 @@
 		$( 'siteferry-file' ).addEventListener( 'change', onFileChosen );
 		setUpDropZone();
 		$( 'siteferry-link-form' ).addEventListener( 'submit', onLinkSubmitted );
-		$( 'siteferry-drive-pick' ).addEventListener( 'click', pickDriveBackup );
-		renderFromLink();
+		$( 'siteferry-drive-pick' ).addEventListener( 'click', importFromDrive );
 		$( 'siteferry-backups-refresh' ).addEventListener( 'click', loadBackups );
 		$( 'siteferry-search' ).addEventListener( 'input', ( event ) => {
 			filter.text = event.target.value.trim();
@@ -7966,34 +8309,54 @@
 			applyChoices( choices );
 		}
 
+		start();
+	}
+
+	/** The first look at the page: drawn at once from what came with it, or asked for if it did not. */
+	async function start() {
 		const hash = window.location.hash.replace( '#', '' );
-		// Show the page at once; its lists fill in as they load.
-		const early = tabFor( hash ) || 'backups';
-		document.querySelectorAll( '.siteferry-panel' ).forEach( ( panel ) => {
-			panel.hidden = panel.dataset.panel !== early;
+		const back = !! new URLSearchParams( window.location.search ).get( 'oauth' );
+		const loading = loadDestinations( Array.isArray( first.storage ) ? first.storage : null );
+		if ( ! Array.isArray( first.storage ) ) {
+			showTab( tabFor( hash ) || 'backups' );
+			await loading;
+		}
+		const ready = useFirstBackups();
+		const scheduled = loadSchedule( first.schedule || null );
+		if ( ready ) {
+			renderNowLine();
+			renderList();
+		} else {
+			loadBackups();
+		}
+		if ( ! back && ! currentTab ) {
+			showTab( tabFor( hash ) || 'backups' );
+		}
+		checkActiveJob( first.status || null );
+		await scheduled;
+		if ( back ) {
+			await finishOauth();
+		} else if ( hash && tabFor( hash ) !== hash ) {
+			followHash( hash );
+		}
+		// Links to another part of the page (the WordPress menu, #history) and Back work without a reload.
+		window.addEventListener( 'hashchange', () => followHash( window.location.hash.replace( '#', '' ) || 'backups' ) );
+		// Back from another page, the browser may show this one as it was left.
+		window.addEventListener( 'pageshow', ( event ) => {
+			if ( event.persisted ) {
+				loadBackups();
+				checkActiveJob();
+			}
 		} );
-		document.querySelectorAll( '.siteferry .nav-tab' ).forEach( ( tab ) => tab.classList.toggle( 'nav-tab-active', tab.dataset.tab === early ) );
-		loadDestinations()
-			.then( () => loadSchedule() )
-			.then( () => finishOauth() )
-			.then( ( fromOauth ) => {
-				const first = fromOauth ? 'storage' : early;
-				showTab( first );
-				if ( first !== 'backups' ) {
-					loadLocalBackups(); // For the header line and the tab count.
-				}
-				if ( ! fromOauth ) {
-					openDrawerLink( hash );
-				}
-				// Links to another part of the page (the WordPress menu, #history) work without a reload.
-				window.addEventListener( 'hashchange', () => followHash( window.location.hash.replace( '#', '' ) ) );
-			} );
-		loadTables();
-		checkActiveJob();
 	}
 
 	// For tests and other scripts: the upload and hashing functions.
 	window.SiteFerry = { uploadFile, sha256, sha256Fallback, openRestore };
 
-	document.addEventListener( 'DOMContentLoaded', init );
+	// The script comes after the page's markup, so there is nothing to wait for.
+	if ( document.readyState === 'loading' && ! $( 'siteferry' ) ) {
+		document.addEventListener( 'DOMContentLoaded', init );
+	} else {
+		init();
+	}
 } )();

@@ -302,14 +302,19 @@ final class Job {
 	/**
 	 * All jobs in a folder, newest first. Unreadable job folders are skipped.
 	 *
-	 * @param string $base Folder that holds job folders.
+	 * @param string   $base  Folder that holds job folders.
+	 * @param int|null $since Only jobs saved after this time (by the file's date, so the others are
+	 *                        not even opened); null for all.
 	 * @return Job[]
 	 */
-	public static function all( string $base ): array {
+	public static function all( string $base, ?int $since = null ): array {
 		$names = is_dir( $base ) ? scandir( $base ) : false;
 		$jobs  = array();
 		foreach ( false === $names ? array() : $names as $name ) {
 			if ( preg_match( '/^[a-f0-9]{16}$/', $name ) ) {
+				if ( null !== $since && self::saved_at( $base, $name ) < $since ) {
+					continue;
+				}
 				try {
 					$jobs[] = self::load( $base, $name );
 				} catch ( Job_Exception $e ) {
@@ -327,13 +332,31 @@ final class Job {
 	}
 
 	/**
+	 * When a job's state file was last written, by the file system (now when it cannot tell, so the
+	 * job is opened).
+	 *
+	 * @param string $base Folder that holds job folders.
+	 * @param string $id   Job id.
+	 */
+	private static function saved_at( string $base, string $id ): int {
+		$file = rtrim( $base, '/\\' ) . '/' . $id . '/job.json';
+		$time = Io::quiet(
+			static function () use ( $file ) {
+				return filemtime( $file );
+			}
+		);
+		return is_int( $time ) ? $time : time();
+	}
+
+	/**
 	 * The unfinished job that was active recently, if any (only one job may run at a time).
 	 *
 	 * @param string $base      Folder that holds job folders.
 	 * @param int    $stale_age Seconds without progress after which an unfinished job no longer blocks.
 	 */
 	public static function active( string $base, int $stale_age = 3600 ): ?self {
-		foreach ( self::all( $base ) as $job ) {
+		// A job written longer ago cannot be active; an hour's margin allows for a clock that is off.
+		foreach ( self::all( $base, time() - $stale_age - 3600 ) as $job ) {
 			if ( '' !== (string) $job->option( 'parent', '' ) ) {
 				continue; // Runs inside another job, which is the active one.
 			}

@@ -741,6 +741,47 @@ final class Gdrive_Driver implements Driver, Oauth_Driver {
 	}
 
 	/**
+	 * Every backup file SiteFerry can see in this Drive, in any folder, newest first: those that
+	 * SiteFerry made on this or any other site with the same Google account, and files chosen in
+	 * the picker before. Backups stored in numbered parts are left out (they cannot be fetched as
+	 * one file).
+	 *
+	 * @param int $limit At most this many.
+	 * @return array<int,array{id:string,name:string,size:int,modified:int}>
+	 */
+	public function find( int $limit = 50 ): array {
+		$found = array();
+		$token = null;
+		$pages = 0;
+		do {
+			$query = array(
+				'q'        => sprintf( "trashed = false and mimeType != '%s'", self::FOLDER_TYPE ),
+				'fields'   => 'nextPageToken,files(id,name,size,modifiedTime)',
+				'pageSize' => '200',
+				'orderBy'  => 'modifiedTime desc',
+				'spaces'   => 'drive',
+			);
+			if ( null !== $token ) {
+				$query['pageToken'] = $token;
+			}
+			$data = self::json( $this->request( 'GET', $this->endpoints['api'] . '/files?' . self::query( $query ) ) );
+			foreach ( isset( $data['files'] ) && is_array( $data['files'] ) ? $data['files'] : array() as $file ) {
+				$name = isset( $file['name'] ) ? (string) $file['name'] : '';
+				if ( isset( $file['id'], $file['size'] ) && preg_match( '/\.(tar|tar\.gz|tgz|wpress)(\.enc)?$/i', $name ) ) {
+					$found[] = array(
+						'id'       => (string) $file['id'],
+						'name'     => $name,
+						'size'     => (int) $file['size'],
+						'modified' => isset( $file['modifiedTime'] ) ? (int) strtotime( (string) $file['modifiedTime'] ) : 0,
+					);
+				}
+			}
+			$token = isset( $data['nextPageToken'] ) && '' !== $data['nextPageToken'] ? (string) $data['nextPageToken'] : null;
+		} while ( null !== $token && count( $found ) < $limit && ++$pages < 5 );
+		return array_slice( $found, 0, $limit );
+	}
+
+	/**
 	 * Name and size of a file chosen in Google's file picker (choosing it gives SiteFerry access to
 	 * that one file, wherever it is in the Drive).
 	 *

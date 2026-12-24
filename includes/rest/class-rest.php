@@ -137,6 +137,7 @@ final class Rest {
 			array( '/storage/' . self::DEST . '/test', WP_REST_Server::CREATABLE, 'test_storage', $settings ),
 			array( '/storage/' . self::DEST . '/test', WP_REST_Server::READABLE, 'test_progress', $settings ),
 			array( '/storage/gdrive/picker', WP_REST_Server::READABLE, 'gdrive_picker', $picker ),
+			array( '/storage/gdrive/find', WP_REST_Server::READABLE, 'gdrive_find', $restore ),
 			array( '/storage/gdrive/fetch-file', WP_REST_Server::CREATABLE, 'start_fetch_drive_file', $restore ),
 			array( '/fetch-link', WP_REST_Server::CREATABLE, 'start_fetch_link', $restore ),
 			array( '/storage/' . self::DEST . '/backups', WP_REST_Server::READABLE, 'remote_backups', $view ),
@@ -1381,6 +1382,45 @@ final class Rest {
 	}
 
 	/**
+	 * Backups anywhere in the connected Google Drive that SiteFerry may read, to import one here.
+	 */
+	public static function gdrive_find(): array {
+		Destinations::require_ready( 'gdrive' );
+		$driver = Destinations::driver( 'gdrive' );
+		return array( 'files' => $driver instanceof \SiteFerry\Storage\Gdrive_Driver ? $driver->find() : array() );
+	}
+
+	/**
+	 * What the admin page shows first, sent along with it so it needs no requests of its own to
+	 * appear. A part that cannot be read is left out; the page then asks for it and shows why.
+	 *
+	 * @return array<string,mixed>
+	 */
+	public static function first_view(): array {
+		$parts = array(
+			'status'   => array( self::class, 'status' ),
+			'storage'  => array( self::class, 'storage' ),
+			'schedule' => array( self::class, 'schedule' ),
+			'backups'  => array( self::class, 'backups' ),
+			'labels'   => array( self::class, 'labels' ),
+			'checks'   => static function () {
+				return self::checks( new WP_REST_Request( 'GET', '/' . self::NS . '/checks' ) );
+			},
+		);
+		$out   = array();
+		foreach ( $parts as $key => $read ) {
+			try {
+				$out[ $key ] = $read();
+			} catch ( \Throwable $e ) {
+				unset( $e );
+			}
+		}
+		$out['now']    = time();
+		$out['remote'] = isset( $out['storage'] ) && is_array( $out['storage'] ) ? \SiteFerry\Storage\Remote_Lists::all( $out['storage'] ) : array();
+		return $out;
+	}
+
+	/**
 	 * How far the running connection test of a storage has got: the checks so far.
 	 *
 	 * @param WP_REST_Request $request Request.
@@ -1408,10 +1448,12 @@ final class Rest {
 	 * @param WP_REST_Request $request Request.
 	 */
 	public static function remote_backups( WP_REST_Request $request ): array {
-		$driver = Destinations::driver( (string) $request['dest'] );
+		$driver  = Destinations::driver( (string) $request['dest'] );
+		$backups = \SiteFerry\Storage\Parts::group( $driver->list() ); // A set of parts is one backup.
+		\SiteFerry\Storage\Remote_Lists::remember( (string) $request['dest'], $backups );
 		return array(
 			'where'   => $driver->describe(),
-			'backups' => \SiteFerry\Storage\Parts::group( $driver->list() ), // A set of parts is one backup.
+			'backups' => $backups,
 		);
 	}
 
@@ -1429,6 +1471,7 @@ final class Rest {
 		\SiteFerry\Incremental::guard_remote_delete( $driver, $name ); // Not while changes-only backups there need it.
 		\SiteFerry\Storage\Parts::delete( $driver, $name );
 		Check::forget( $name, (string) $request['dest'] );
+		\SiteFerry\Storage\Remote_Lists::forget( (string) $request['dest'], $name );
 		return array( 'deleted' => $name );
 	}
 
