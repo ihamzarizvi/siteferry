@@ -128,6 +128,24 @@ Sf_Test::run(
 );
 
 Sf_Test::run(
+	'a backup started on the page goes on by itself',
+	static function () use ( &$sf_dirs ) {
+		wp_set_current_user( (int) get_users( array( 'role' => 'administrator', 'number' => 1, 'fields' => 'ID' ) )[0] );
+		$request = new WP_REST_Request( 'POST', '/siteferry/v1/exports' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( (string) wp_json_encode( array( 'exclude_media' => true ) ) );
+		$answer    = rest_do_request( $request )->get_data();
+		$job       = Job::load( Storage::jobs_dir(), $answer['job']['id'] );
+		$sf_dirs[] = $job->dir();
+		$record    = get_option( Background::OPTION );
+		Sf_Test::same( $job->id(), $record['job'] );
+		Runner::cancel( $job );
+		Background::forget( $job->id() );
+		Sf_Test::same( false, get_option( Background::OPTION ) );
+	}
+);
+
+Sf_Test::run(
 	'a download that does not fit on the disk is refused before it starts',
 	static function () {
 		$huge = new class() implements Transport {

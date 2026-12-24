@@ -256,6 +256,7 @@ final class Rest {
 		self::assert_idle();
 		$params = (array) $request->get_json_params();
 		list( $job, $token ) = \SiteFerry\Move\Sender::start( isset( $params['key'] ) ? (string) $params['key'] : '', ! empty( $params['keep_local'] ) );
+		\SiteFerry\Jobs\Background::adopt( $job, $token ); // It goes on when the page is closed.
 		return array(
 			'job'   => $job->summary(),
 			'token' => $token,
@@ -970,6 +971,7 @@ final class Rest {
 		$params  = (array) $request->get_json_params();
 		$options = array_intersect_key( $params, array_flip( array( 'title', 'note', 'tags', 'format', 'compress', 'exclude_media', 'exclude_plugins', 'exclude_themes', 'exclude_inactive_plugins', 'exclude_inactive_themes', 'exclude_cache', 'exclude_spam_comments', 'exclude_revisions', 'exclude_tables', 'send_to', 'delete_after_send', 'password', 'changes_since' ) ) );
 		list( $job, $token ) = Export::start( $options );
+		\SiteFerry\Jobs\Background::adopt( $job, $token ); // It goes on when the page is closed.
 		return array(
 			'job'   => $job->summary(),
 			'token' => $token,
@@ -1097,7 +1099,7 @@ final class Rest {
 		ignore_user_abort( true );
 		Runner::run_slice( $job, new Slice_Budget( $seconds ) );
 		Schedule::after_slice( $job ); // A scheduled backup asks for its next slice itself.
-		\SiteFerry\Jobs\Background::after_slice( $job ); // So does a download.
+		\SiteFerry\Jobs\Background::after_slice( $job ); // So do a backup, a copy and a download someone started.
 		return $job->summary();
 	}
 
@@ -1518,6 +1520,7 @@ final class Rest {
 		$params = (array) $request->get_json_params();
 		$path   = Backups::path( Storage::backups_dir(), isset( $params['backup'] ) ? (string) $params['backup'] : '' );
 		list( $job, $token ) = Transfer::send( (string) $request['dest'], $path );
+		\SiteFerry\Jobs\Background::adopt( $job, $token ); // It goes on when the page is closed.
 		return array(
 			'job'   => $job->summary(),
 			'token' => $token,

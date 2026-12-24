@@ -487,7 +487,7 @@
 		function tempo( text ) {
 			const line = part( 'sf-progress-pace' );
 			part( 'sf-pace-speed' ).textContent = text;
-			part( 'sf-pace-alone' ).textContent = alone ? __( 'You can close this page: the download goes on by itself.', 'siteferry' ) : '';
+			part( 'sf-pace-alone' ).textContent = alone ? __( 'You can close this page: this goes on by itself.', 'siteferry' ) : '';
 			line.hidden = ! text && ! alone;
 		}
 
@@ -511,7 +511,7 @@
 				draw( route.names, route.index, route.fraction, false, route.labels, index < names.length ? stepLabel( names[ index ] ) : '' );
 				tempo( BYTE_STEPS.includes( names[ index ] ) ? pace.read( p.done || 0, p.total || 0 ) : '' );
 			},
-			/** The server carries this download on by itself, with or without the page. */
+			/** The server carries this job on by itself, with or without the page. */
 			unattended() {
 				alone = true;
 			},
@@ -723,6 +723,14 @@
 
 	// ------------------------------------------------------------ jobs
 
+	/** The jobs that go on by themselves on the server when the page is closed. */
+	const ALONE = [ 'fetch', 'export', 'send' ];
+
+	/** Drives a job with its token, or only watches one that another browser started. */
+	const follow = ( id, token, view ) => ( token ? driveJob( id, token, progressHandler( view ), view ) : watchJob( id, view ) );
+
+	const wasCancelled = ( job ) => job.cancelled || job.error === 'Cancelled.';
+
 	function remember( job, token ) {
 		store.set( JOB_KEY, { id: job.id, type: job.type, token } );
 	}
@@ -786,12 +794,12 @@
 					continue; // The answer to the cancelling decides.
 				}
 				if ( error.status === 409 ) {
-					// The site's own request is running it (a download goes on by itself), or this page's
+					// The site's own request is running it (some jobs go on by themselves), or this page's
 					// earlier one still is: show how far it is, and try again.
 					try {
 						const live = await api( 'GET', 'jobs/' + id, { token, nonce: false } );
 						if ( live && ( live.status === 'running' || live.status === 'pending' ) ) {
-							if ( view && live.type === 'fetch' ) {
+							if ( view && ALONE.includes( live.type ) ) {
 								view.unattended();
 							}
 							onProgress( live );
@@ -1143,6 +1151,16 @@
 	}
 
 	/** Back up now: the choices in Options (closed or open) go to the export. */
+	/** The buttons that start a backup are off while one runs. */
+	function setBackingUp( on ) {
+		const now = $( 'siteferry-backup-now' );
+		if ( ! now ) {
+			return;
+		}
+		[ now, ...document.querySelectorAll( '#siteferry-export-form button[type=submit]' ) ].forEach( ( starter ) => ( starter.disabled = on ) );
+		now.querySelector( '.sf-btn-label' ).textContent = on ? __( 'Backing up...', 'siteferry' ) : __( 'Back up now', 'siteferry' );
+	}
+
 	async function startExport( event ) {
 		event.preventDefault();
 		const form = event.target;
@@ -1179,10 +1197,7 @@
 		}
 		const target = destination( options.send_to );
 		const view = progressView( 'siteferry-job-progress', [ __( 'This site', 'siteferry' ), target ? target.short : __( 'This server', 'siteferry' ) ] );
-		const starters = [ $( 'siteferry-backup-now' ), ...form.querySelectorAll( 'button[type=submit]' ) ];
-		starters.forEach( ( starter ) => ( starter.disabled = true ) );
-		const nowLabel = $( 'siteferry-backup-now' ).querySelector( '.sf-btn-label' );
-		nowLabel.textContent = __( 'Backing up...', 'siteferry' );
+		setBackingUp( true );
 		// The choices are made; close Options so the progress shows right under the header.
 		toggleDrawer( 'options', false );
 		view.start( __( 'Starting the backup...', 'siteferry' ) );
@@ -1197,15 +1212,14 @@
 		} catch ( error ) {
 			view.finish( false, __( 'The backup was not made', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
 		} finally {
-			starters.forEach( ( starter ) => ( starter.disabled = false ) );
-			nowLabel.textContent = __( 'Back up now', 'siteferry' );
+			setBackingUp( false );
 		}
 	}
 
 	async function finishExport( id, token, view, downloadWhenReady ) {
-		const job = await driveJob( id, token, progressHandler( view ), view );
+		const job = await follow( id, token, view );
 		store.remove( JOB_KEY );
-		if ( job.cancelled ) {
+		if ( wasCancelled( job ) ) {
 			view.hide();
 			notice( __( 'The backup was cancelled. What it had made so far is deleted.', 'siteferry' ), 'success' );
 			return;
@@ -2351,13 +2365,13 @@
 		view.start( message );
 		let job;
 		try {
-			job = await driveJob( id, token, progressHandler( view ), view );
+			job = await follow( id, token, view );
 		} catch ( error ) {
 			view.finish( false, __( 'Stopped', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
 			return null;
 		}
 		store.remove( JOB_KEY );
-		if ( job.cancelled ) {
+		if ( wasCancelled( job ) ) {
 			view.hide();
 			notice(
 				job.type === 'check'
@@ -3819,7 +3833,7 @@
 
 	/** Shows how a download ended that went on while the page was closed, or was started elsewhere. */
 	async function showFetched( view, job ) {
-		if ( job.cancelled || job.error === 'Cancelled.' ) {
+		if ( wasCancelled( job ) ) {
 			view.hide();
 			notice( __( 'The download was cancelled. What had arrived is deleted.', 'siteferry' ), 'success' );
 			return;
@@ -3864,7 +3878,7 @@
 		view.start( ( active.progress && active.progress.message ) || __( 'Downloading...', 'siteferry' ) );
 		view.job( active );
 		try {
-			const job = token ? await driveJob( active.id, token, progressHandler( view ), view ) : await watchJob( active.id, view );
+			const job = await follow( active.id, token, view );
 			store.remove( JOB_KEY );
 			await showFetched( view, job );
 		} catch ( error ) {
@@ -3876,11 +3890,31 @@
 	}
 
 	/** A download this browser started has ended since: says how. */
+	/** A backup or a copy to a storage that goes on by itself: shows it, or how it ended. */
+	async function followBackup( job, token ) {
+		if ( job.type === 'send' ) {
+			await runTransfer( job.id, token, ( job.progress && job.progress.message ) || __( 'Copying...', 'siteferry' ) );
+			return;
+		}
+		const view = progressView( 'siteferry-job-progress' );
+		view.start( ( job.progress && job.progress.message ) || __( 'Backing up...', 'siteferry' ) );
+		setBackingUp( true );
+		try {
+			await finishExport( job.id, token, view, false );
+		} catch ( error ) {
+			view.finish( false, __( 'Lost track of the backup', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
+		} finally {
+			setBackingUp( false );
+		}
+	}
+
 	async function showEndedFetch( saved ) {
 		try {
 			const job = await api( 'GET', 'jobs/' + saved.id );
 			if ( job.type === 'fetch' && ( job.status === 'done' || job.status === 'failed' ) ) {
 				await showFetched( progressView( 'siteferry-job-progress' ), job );
+			} else if ( ALONE.includes( job.type ) && ( job.status === 'done' || job.status === 'failed' ) ) {
+				await followBackup( job, null );
 			}
 		} catch ( error ) {} // Too old, or cleaned up: nothing to say.
 	}
@@ -8539,7 +8573,7 @@
 		if ( ! active ) {
 			const ended = store.get( JOB_KEY );
 			store.remove( JOB_KEY );
-			if ( ended && ended.type === 'fetch' ) {
+			if ( ended && ALONE.includes( ended.type ) ) {
 				showEndedFetch( ended );
 			}
 			return;
@@ -8552,6 +8586,10 @@
 		const token = saved && saved.id === active.id ? saved.token : null;
 		if ( active.type === 'fetch' ) {
 			followFetch( active, token ); // Goes on by itself: nothing to resume.
+			return;
+		}
+		if ( ALONE.includes( active.type ) ) {
+			followBackup( active, token );
 			return;
 		}
 		const what = JOB_NAMES[ active.type ] || __( 'A job', 'siteferry' );
@@ -8568,7 +8606,7 @@
 		$( 'siteferry-active-resume' ).onclick = async () => {
 			$( 'siteferry-active' ).hidden = true;
 			showTab( 'backups' );
-			if ( active.type === 'send' || active.type === 'fetch' || active.type === 'check' ) {
+			if ( active.type === 'check' ) {
 				await runTransfer( active.id, token, __( 'Resuming...', 'siteferry' ) );
 			} else if ( active.type === 'staging' || active.type === 'staging-delete' ) {
 				toggleDrawer( 'staging', true );
@@ -8580,10 +8618,6 @@
 			} else if ( active.type === 'checklist' ) {
 				toggleDrawer( 'checklist', true );
 				await runChecklistJob( active.id, token );
-			} else if ( active.type === 'export' ) {
-				const view = progressView( 'siteferry-job-progress' );
-				view.start( __( 'Resuming the backup...', 'siteferry' ) );
-				await finishExport( active.id, token, view, false );
 			} else {
 				importJob = { id: active.id, token };
 				restore = { item: null, mine: true, name: null, job: importJob, phase: active.status === 'waiting' ? 'check' : 'running', seq: 0 };

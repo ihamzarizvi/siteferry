@@ -1,6 +1,9 @@
 SiteFerry changelog
 ===================
 
+= 0.52.0 =
+* "Back up now", a copy to a storage and sending the site to another server go on when the page is closed, as downloads already did: each piece ends with a request from the site to itself for the next one, and WP-Cron looks after it. Back on the page, also in another browser, the backup is shown again, or how it ended. "Resume" is no longer needed for them.
+
 = 0.51.0 =
 * New admin screen. Six parts instead of a home tab with drawers: Backups, Automatic (the schedule, now a page with a switch, cards and a save bar that says when something is not saved), Restore or move (a file, Google Drive, a link, or straight from another server), Storage, Tools (health check, staging, user access) and History. Links to the old names (#import, #move, #staging, #log, ...) still work, and the browser's Back goes to the part before.
 * The top of Backups says how the site stands (the last backup and where it is, a failed scheduled backup, or no backup yet) with the one step that helps, and shows a light for each place: green where the newest backup is, amber where only older ones are, red when it cannot be reached. A click on a light shows only the backups there.
