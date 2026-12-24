@@ -59,6 +59,9 @@ final class Runner {
 		'checklist.replace' => \SiteFerry\Checklist_Step::class,
 	);
 
+	/** File in the job folder that asks the running slice to end early, so the job can be cancelled. */
+	const STOP = 'stop';
+
 	/**
 	 * Steps registered at run time (tests).
 	 *
@@ -97,6 +100,8 @@ final class Runner {
 			throw new Job_Exception( __( 'This job is already running in another request.', 'siteferry' ), Job_Exception::BUSY );
 		}
 
+		$budget->stop_on( $job->path( self::STOP ) );
+
 		try {
 			$job->set_status( Job::STATUS_RUNNING );
 			while ( null !== ( $name = $job->current_step() ) ) { // phpcs:ignore WordPress.CodeAnalysis.AssignmentInCondition
@@ -131,14 +136,40 @@ final class Runner {
 	 *
 	 * @param Job    $job    The job.
 	 * @param string $reason Recorded as the job's error ("Cancelled." when a person cancels it).
+	 * @param float  $wait   Seconds to wait for a running slice, which is asked to end early.
 	 * @throws Job_Exception If a slice of the job is running right now.
 	 */
-	public static function cancel( Job $job, string $reason = 'Cancelled.' ): void {
+	public static function cancel( Job $job, string $reason = 'Cancelled.', float $wait = 0.0 ): void {
 		if ( $job->finished() ) {
 			return;
 		}
-		if ( ! $job->lock() ) {
+		$locked = $job->lock();
+		if ( ! $locked && $wait > 0 ) {
+			$until = microtime( true ) + $wait;
+			$stop  = $job->path( self::STOP );
+			\SiteFerry\Archive\Io::quiet(
+				static function () use ( $stop ) {
+					return touch( $stop ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_touch
+				}
+			);
+			while ( ! $locked && microtime( true ) < $until ) {
+				usleep( 100000 );
+				$locked = $job->lock();
+			}
+			$job->delete_file( self::STOP );
+		}
+		if ( ! $locked ) {
 			throw new Job_Exception( __( 'This job is running right now; try again in a moment.', 'siteferry' ), Job_Exception::BUSY );
+		}
+		try {
+			$job->reload(); // The slice that just ended may have got further, or finished.
+			if ( $job->finished() ) {
+				$job->unlock();
+				return;
+			}
+		} catch ( Job_Exception $e ) {
+			$job->unlock();
+			throw $e;
 		}
 		try {
 			$job->fail( $reason );

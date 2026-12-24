@@ -84,6 +84,9 @@ final class Admin_Bar {
 				'label'   => sprintf( __( '%s done ✓', 'siteferry' ), $what ),
 			);
 		}
+		if ( Job::STATUS_FAILED === $status && isset( $job['error'] ) && 'Cancelled.' === $job['error'] ) {
+			return null; // Someone stopped it on purpose: nothing needs a look.
+		}
 		if ( Job::STATUS_FAILED === $status && $age <= self::FAILED_FOR ) {
 			return $base + array(
 				'state'   => 'failed',

@@ -231,4 +231,39 @@ Sf_Test::run(
 	}
 );
 
+Sf_Test::run(
+	'cancel: a slice that is running is asked to end early, and a job that got further meanwhile is read again',
+	static function () {
+		$dir = Sf_Test::temp_dir( 'stop' );
+		list( $job ) = Job::create( $dir, 'export', array( 'test.count' ), array() );
+		$budget = new Slice_Budget( 60 );
+		$budget->stop_on( $job->path( Runner::STOP ) );
+		Sf_Test::ok( ! $budget->exhausted(), 'time left, nobody cancels' );
+		touch( $job->path( Runner::STOP ) );
+		usleep( 250000 );
+		Sf_Test::ok( $budget->exhausted(), 'asked to stop' );
+		Sf_Test::ok( $budget->exhausted(), 'and it stays that way' );
+		$job->delete_file( Runner::STOP );
+
+		// Another request holds the job: refused after waiting, and the request to stop is taken back.
+		$holder = Job::load( $dir, $job->id() );
+		Sf_Test::ok( $holder->lock(), 'held' );
+		try {
+			Runner::cancel( $job, 'Cancelled.', 0.3 );
+			throw new RuntimeException( 'expected busy' );
+		} catch ( Job_Exception $e ) {
+			Sf_Test::same( Job_Exception::BUSY, $e->getCode() );
+		}
+		Sf_Test::ok( ! is_file( $job->path( Runner::STOP ) ), 'no stop file is left behind' );
+
+		// It finished in the meantime: cancelling an older copy of it changes nothing.
+		$holder->set_status( Job::STATUS_DONE );
+		$holder->save();
+		$holder->unlock();
+		Runner::cancel( $job, 'Cancelled.', 0.3 );
+		Sf_Test::same( Job::STATUS_DONE, $job->status() );
+		Sf_Test::same( Job::STATUS_DONE, Job::load( $dir, $job->id() )->status() );
+	}
+);
+
 exit( Sf_Test::finish( 'test-jobs' ) );

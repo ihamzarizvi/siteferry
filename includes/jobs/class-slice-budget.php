@@ -33,6 +33,20 @@ final class Slice_Budget {
 	private $bytes_left;
 
 	/**
+	 * A file that ends the slice early once it exists (someone wants to cancel the job), or ''.
+	 *
+	 * @var string
+	 */
+	private $stop_file = '';
+
+	/**
+	 * When to look for that file again.
+	 *
+	 * @var float
+	 */
+	private $look_at = 0.0;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param float|null $seconds   Seconds from now, or null for no time limit.
@@ -48,6 +62,15 @@ final class Slice_Budget {
 	 */
 	public static function unlimited(): self {
 		return new self();
+	}
+
+	/**
+	 * Ends the slice early once this file exists.
+	 *
+	 * @param string $path File.
+	 */
+	public function stop_on( string $path ): void {
+		$this->stop_file = $path;
 	}
 
 	/**
@@ -80,6 +103,14 @@ final class Slice_Budget {
 	public function exhausted(): bool {
 		if ( null !== $this->bytes_left && $this->bytes_left <= 0 ) {
 			return true;
+		}
+		if ( '' !== $this->stop_file && microtime( true ) >= $this->look_at ) {
+			$this->look_at = microtime( true ) + 0.2; // Asked between small chunks: not a disk read each time.
+			clearstatcache( true, $this->stop_file );
+			if ( is_file( $this->stop_file ) ) {
+				$this->look_at = 0.0;
+				return true;
+			}
 		}
 		return null !== $this->deadline && microtime( true ) >= $this->deadline;
 	}

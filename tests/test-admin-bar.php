@@ -72,6 +72,7 @@ Sf_Test::run(
 		$failed = Admin_Bar::summarize( sf_ab_job( 'failed', 1, 4, 0, 0, 1000, 'import' ), 1500 );
 		Sf_Test::same( array( 'failed', 'Restore failed' ), array( $failed['state'], $failed['label'] ) );
 		Sf_Test::same( null, Admin_Bar::summarize( sf_ab_job( 'failed', 1, 4, 0, 0, 1000 ), 1601 ), 'gone after 10 minutes:' );
+		Sf_Test::same( null, Admin_Bar::summarize( array( 'error' => 'Cancelled.' ) + sf_ab_job( 'failed', 1, 4, 0, 0, 1000 ), 1001 ), 'cancelled on purpose:' );
 		Sf_Test::same( null, Admin_Bar::summarize( null, 1000 ) );
 		Sf_Test::same( null, Admin_Bar::summarize( array( 'status' => 'running' ), 1000 ), 'no type: nothing:' );
 	}

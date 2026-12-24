@@ -1179,7 +1179,8 @@ final class Rest {
 	public static function cancel( WP_REST_Request $request ): array {
 		$job     = self::load_job( $request );
 		$checked = rest_sanitize_boolean( $request->get_param( 'discard' ) ) && self::only_checked( $job );
-		Runner::cancel( $job );
+		// A slice that is running ends early for it; not a restore's, which may be changing the site.
+		Runner::cancel( $job, 'Cancelled.', 'import' === $job->type() ? 0.0 : 8.0 );
 		$summary = $job->summary();
 		if ( $checked ) {
 			Io::remove_tree( $job->dir() );

@@ -1271,6 +1271,17 @@
 	}
 }
 
+/* Cancel, while it can still be. */
+.siteferry .button.sf-progress-cancel {
+	flex: none;
+	align-self: center;
+	margin: -4px 0;
+}
+
+.sf-progress-title {
+	flex: 1;
+}
+
 /* A finished crossing can be closed. */
 .sf-progress-head {
 	position: relative;
@@ -2238,10 +2249,6 @@
 
 .siteferry .sf-unfinished .button-link {
 	font-size: inherit;
-}
-
-#siteferry-upload-progress {
-	margin: 12px 0 0;
 }
 
 .sf-field label {

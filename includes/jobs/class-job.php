@@ -192,6 +192,15 @@ final class Job {
 	}
 
 	/**
+	 * Reads the job again, for a copy loaded before another request worked on it.
+	 *
+	 * @throws Job_Exception If the job is gone or damaged.
+	 */
+	public function reload(): void {
+		$this->data = self::load( dirname( $this->dir ), $this->id() )->data;
+	}
+
+	/**
 	 * Job id.
 	 */
 	public function id(): string {

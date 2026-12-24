@@ -49,6 +49,7 @@
 		'export.send': __( 'Send', 'siteferry' ),
 		'send.upload': __( 'Send', 'siteferry' ),
 		'fetch.download': __( 'Download', 'siteferry' ),
+		'fetch.link': __( 'Download', 'siteferry' ),
 		'import.inspect': __( 'Check', 'siteferry' ),
 		'import.confirm': __( 'Confirm', 'siteferry' ),
 		'import.extract': __( 'Unpack', 'siteferry' ),
@@ -501,6 +502,9 @@
 			/** Ends the crossing: arrived (every leg done), or stopped where the job is. */
 			finish( ok, title, nodes, arrived = ok ) {
 				frame( ok ? 'done' : 'failed', title );
+				if ( part( 'sf-progress-cancel' ) ) {
+					part( 'sf-progress-cancel' ).remove();
+				}
 				if ( leg ) {
 					if ( arrived ) {
 						draw( leg.names, leg.names.length, 0, true, leg.labels );
@@ -519,6 +523,23 @@
 			},
 			hide() {
 				box.hidden = true;
+			},
+			/** Puts a Cancel button in the box; `onCancel` runs once, when it is clicked. */
+			cancellable( onCancel ) {
+				frame( 'running' );
+				const stop = button(
+					__( 'Cancel', 'siteferry' ),
+					() => {
+						stop.disabled = true;
+						stop.textContent = __( 'Cancelling...', 'siteferry' );
+						onCancel();
+					},
+					'button sf-quiet sf-quiet-small sf-progress-cancel'
+				);
+				if ( part( 'sf-progress-cancel' ) ) {
+					part( 'sf-progress-cancel' ).remove(); // The used one, after a cancel that was refused.
+				}
+				part( 'sf-progress-head' ).append( stop );
 			},
 		};
 	}
@@ -630,8 +651,12 @@
 	 * Runs slices until the job finishes or waits for confirmation. Busy answers and network
 	 * errors are retried with growing pauses, so a dropped connection does not lose the job.
 	 */
-	async function driveJob( id, token, onProgress ) {
+	async function driveJob( id, token, onProgress, view ) {
 		let failures = 0;
+		let stopping = null; // The cancelling, once someone has clicked Cancel.
+		if ( view ) {
+			view.cancellable( () => ( stopping = stopJob( id, token ) ) );
+		}
 		// Slices start short (3 s), so the first steps show as they happen; after 15 seconds they grow
 		// to 8 s, so long transfers spend their time moving data (each slice opens its storage
 		// connection once). Where the server answers the live reads while a slice runs, slices go to
@@ -639,6 +664,14 @@
 		let seconds = 3;
 		const began = Date.now();
 		for ( ;; ) {
+			if ( stopping ) {
+				const ended = await stopping;
+				if ( ended ) {
+					return ended;
+				}
+				stopping = null; // Could not be cancelled (the notice says why): it goes on.
+				view.cancellable( () => ( stopping = stopJob( id, token ) ) );
+			}
 			let job;
 			let gotLive = false;
 			// While a slice runs (up to 15 seconds), its live step and progress are read every 0.7
@@ -669,6 +702,9 @@
 				}
 			} catch ( error ) {
 				inFlight = false;
+				if ( stopping ) {
+					continue; // The answer to the cancelling decides.
+				}
 				if ( error.status === 409 ) {
 					await sleep( 2000 );
 					continue;
@@ -688,9 +724,34 @@
 				continue;
 			}
 			inFlight = false;
+			if ( stopping && job.status !== 'done' ) {
+				continue;
+			}
 			onProgress( job );
 			if ( job.status === 'done' || job.status === 'failed' || job.status === 'waiting' ) {
 				return job;
+			}
+		}
+	}
+
+	/**
+	 * Cancels a job this page is running. The server asks the running piece to end first. Resolves
+	 * to the ended job (with `cancelled`, unless it finished just before), or null when it cannot be
+	 * cancelled.
+	 */
+	async function stopJob( id, token ) {
+		for ( let attempt = 0; ; attempt++ ) {
+			try {
+				const job = await api( 'POST', 'jobs/' + id + '/cancel', { token } );
+				return { ...job, cancelled: job.status !== 'done' };
+			} catch ( error ) {
+				if ( error.status === 409 && attempt < 8 ) {
+					await sleep( 700 ); // Still in the middle of a piece.
+					continue;
+				}
+				/* translators: %s: error message */
+				notice( sprintf( __( 'Could not cancel: %s', 'siteferry' ), error.message ), 'error' );
+				return null;
 			}
 		}
 	}
@@ -1014,8 +1075,13 @@
 	}
 
 	async function finishExport( id, token, view, downloadWhenReady ) {
-		const job = await driveJob( id, token, progressHandler( view ) );
+		const job = await driveJob( id, token, progressHandler( view ), view );
 		store.remove( JOB_KEY );
+		if ( job.cancelled ) {
+			view.hide();
+			notice( __( 'The backup was cancelled. What it had made so far is deleted.', 'siteferry' ), 'success' );
+			return;
+		}
 		if ( job.status !== 'done' ) {
 			view.finish( false, __( 'The backup was not made', 'siteferry' ), [ el( 'p', { text: job.error } ), ...warningList( job ) ] );
 			return;
@@ -2157,12 +2223,24 @@
 		view.start( message );
 		let job;
 		try {
-			job = await driveJob( id, token, progressHandler( view ) );
+			job = await driveJob( id, token, progressHandler( view ), view );
 		} catch ( error ) {
 			view.finish( false, __( 'Stopped', 'siteferry' ), [ el( 'p', { text: error.message } ) ] );
 			return null;
 		}
 		store.remove( JOB_KEY );
+		if ( job.cancelled ) {
+			view.hide();
+			notice(
+				job.type === 'check'
+					? __( 'The check was cancelled.', 'siteferry' )
+					: job.type === 'send'
+					? __( 'Copying was cancelled. The backup itself is still where it was.', 'siteferry' )
+					: __( 'The download was cancelled. What had arrived is deleted.', 'siteferry' ),
+				'success'
+			);
+			return null;
+		}
 		if ( job.type === 'check' ) {
 			const checked = job.result && job.result.checked;
 			if ( job.status === 'done' ) {
@@ -3590,9 +3668,12 @@
 		try {
 			const started = await api( 'POST', path, { json: body } );
 			remember( started.job, started.token );
-			const job = await driveJob( started.job.id, started.token, progressHandler( view ) );
+			const job = await driveJob( started.job.id, started.token, progressHandler( view ), view );
 			store.remove( JOB_KEY );
-			if ( job.status !== 'done' ) {
+			if ( job.cancelled ) {
+				view.hide();
+				notice( __( 'The download was cancelled. What had arrived is deleted.', 'siteferry' ), 'success' );
+			} else if ( job.status !== 'done' ) {
 				view.finish( false, __( 'Not downloaded', 'siteferry' ), [ el( 'p', { text: job.error } ), ...warningList( job ) ] );
 			} else {
 				ok = true;
@@ -3610,7 +3691,7 @@
 
 	/** What to call the place a pasted link points to, for the progress bar. */
 	function linkPlace( link ) {
-		const host = hostOf( link ).replace( /^www\./, '' );
+		const host = hostOf( link ).split( /[/?#]/ )[ 0 ].replace( /^www\./, '' ); // Only the server's name, not the whole link.
 		if ( /^(drive|docs|drive\.usercontent)\.google\.com$/.test( host ) ) {
 			return 'Google Drive';
 		}
