@@ -4,7 +4,7 @@ Tags: backup, migration, restore, google drive, cloud backup
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 7.2
-Stable tag: 0.49.0
+Stable tag: 0.52.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -103,7 +103,7 @@ Yes. Backups SiteFerry sent there are in the list on the Backups tab: click **Re
 
 = What happens if a backup or restore stops halfway? =
 
-Nothing breaks. If you close the page during a backup, it pauses, and SiteFerry offers to resume or cancel it next time you open it. Scheduled backups carry on by themselves. An interrupted upload continues where it stopped when you choose the same file again. If a restore fails after it has started changing the site, SiteFerry puts the previous database and files back automatically.
+Nothing breaks. A backup, a copy to a storage or a download goes on when you close the page; open SiteFerry again to see how it is doing, or to cancel it. An interrupted upload continues where it stopped when you choose the same file again. If a restore fails after it has started changing the site, SiteFerry puts the previous database and files back automatically.
 
 = Will a backup slow down my site? =
 
@@ -215,11 +215,24 @@ SiteFerry runs on your server. It contacts another service only when you set tha
 
 == Changelog ==
 
+= 0.52.0 =
+* **Bring a staging copy live:** see what changed in the copy first, then bring it to the live site. Orders, comments and form entries made on the live site meanwhile stay, a backup is made first, and one click undoes it. For copies made with this version or later.
+* **Close the page any time:** backups, copies to a storage and moves to another server go on without it.
+* **New storages:** WebDAV (Nextcloud, ownCloud, a NAS) and Microsoft OneDrive (with a Microsoft app of your own).
+* **Change address** on the Tools tab: another domain, or http to https, without moving the site, with undo.
+* **Automatic backups every few hours**, and messages in Slack or Discord when one fails.
+* **Backup status** on the dashboard and in Site Health.
+* **Reset site:** "Full wipe" also takes away plugins, themes and uploads. Backups stay, and undo brings everything back.
+* **Spanish, German and French** are included (translated by machine; corrections are welcome in the support forum).
+* Faster backups on slow disks.
+
 = 0.51.0 =
 * A new design, easier to find your way in: Backups, Automatic, Restore or move, Storage, Tools and History. The top of the page says in one sentence how your site stands, with a light for each place your backups are kept.
 * **Import from Google Drive** in one click: sign in, pick the backup, and it comes straight to your server. Backups SiteFerry can already see in your Drive, also from your other sites, are listed ready to import.
 * Much faster: the page arrives with everything on it, instead of asking the server for each part first. Backups on your storages show at once and are checked again in the background.
 * Browsing a backup, comparing and restoring open on their own, with a way back; you can use the rest of the page while a restore runs.
+* **Reset site** on the Tools tab: start fresh, or clean up only some parts, with a full backup first and undo for 7 days.
+* Backups and downloads can be cancelled, and show their speed and the time left.
 
 = 0.50.0 =
 * Restore from a link: under **Restore from a file**, paste a Google Drive or Dropbox share link (shared with "Anyone with the link") or a direct link to a backup file. SiteFerry downloads it in resumable pieces, then shows the restore check as for an upload.

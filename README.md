@@ -9,7 +9,7 @@
   <a href="https://www.gnu.org/licenses/gpl-2.0.html"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-1e5fa8" alt="License: GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/WordPress-5.8%2B-12355b" alt="Requires WordPress 5.8 or later">
   <img src="https://img.shields.io/badge/PHP-7.4%20to%208.5-12355b" alt="Runs on PHP 7.4 to 8.5">
-  <img src="https://img.shields.io/badge/version-0.47.2-f97316" alt="Version 0.47.2">
+  <img src="https://img.shields.io/badge/version-0.52.0-f97316" alt="Version 0.52.0">
   <a href="https://xsofty.com/products/siteferry"><img src="https://img.shields.io/badge/made%20by-xsofty-1e5fa8" alt="Made by xsofty"></a>
 </p>
 
@@ -59,7 +59,7 @@ large sites, low PHP time limits and dropped connections don't break a backup or
 | | SiteFerry |
 | --- | --- |
 | Price | Free and open source (GPL), with no premium version, licence keys or add-ons |
-| Cloud backup | Google Drive, Dropbox, Amazon S3 and S3-compatible storage, FTP/FTPS, with one-click sign-in for Google and Dropbox |
+| Cloud backup | Google Drive, Dropbox, OneDrive, Amazon S3 and S3-compatible storage, WebDAV, FTP/FTPS, with one-click sign-in for Google and Dropbox |
 | Automatic backups | Daily, weekly or monthly, to several storages at once, with a plain "how safe are my copies" meter (3-2-1) and email alerts |
 | Incremental backups | "Changes only" backups after a full one: a few MB instead of hundreds |
 | Safe restore | Preview what a restore will change, check every file first, automatic rollback, and Undo afterwards |
@@ -209,9 +209,9 @@ switching the theme) and the **weekly backup check** of stored copies.
 ## How to restore a WordPress backup
 
 Click **Restore** on a backup. SiteFerry checks it and shows the **restore preview**: what goes
-back, in which version, and what stays. Tick **Make a safety backup first** (on by default) and
-click **Restore now**. Afterwards, **Undo this restore** brings the site back if it was the wrong
-backup.
+back, in which version, and what stays. Click
+**Restore now**. What the restore replaces is kept on the server for 7 days, so **Undo this restore**
+brings the site back in seconds if it was the wrong backup.
 
 ```mermaid
 flowchart TD
@@ -258,6 +258,8 @@ Set up storage on the **Storage** tab. Saving runs a live connection test that s
 | Google Drive | One click, or your own OAuth client | Choose a folder; `drive.file` only |
 | Dropbox | One click, or your own app | App folder only; no app secret |
 | Amazon S3, B2, Wasabi, R2, Spaces, MinIO | Access keys | Resumable multipart uploads |
+| Microsoft OneDrive | Your own Microsoft app | App folder only |
+| WebDAV: Nextcloud, ownCloud, a NAS | User name and password | Large files go in pieces on Nextcloud and ownCloud |
 | FTP / FTPS | Host and password | Explicit TLS by default |
 
 One-click Google and Dropbox sign-in passes through SiteFerry's sign-in service at
@@ -289,8 +291,14 @@ Open **Staging (test copy)** on the **Tools** tab. SiteFerry copies the site int
 red **STAGING** badge, tells search engines not to index it, holds back outgoing email, and has
 no access to your cloud storage. **Delete staging** removes the folder and its tables.
 
+**See what changed** compares the copy with the live site and brings the changes live: orders,
+comments and form entries made on the live site meanwhile stay, a backup is made first, and it can
+be undone.
+
 ```bash
 wp siteferry staging create --folder=staging --no-media
+wp siteferry staging compare
+wp siteferry staging push
 wp siteferry staging delete --yes
 ```
 
@@ -328,7 +336,7 @@ wp siteferry import <file> [--replace-url=<url>] [--paths=...] [--tables=...] [-
 wp siteferry backups list|check|compare|delete|extract|recheck
 wp siteferry storage test|list|send|fetch|delete <id> ...
 wp siteferry schedule show|run
-wp siteferry staging create|status|delete
+wp siteferry staging create|status|compare|push|delete
 wp siteferry move <key> · wp siteferry receive
 wp siteferry activity [--since=<date>] [--format=csv]
 wp siteferry space
@@ -430,8 +438,8 @@ restore one post or page with its custom fields and categories. Both come with U
 <summary><b>How do I create a WordPress staging site?</b></summary>
 
 Open **Staging (test copy)** on the **Tools** tab. SiteFerry copies the site into a subfolder with its own
-tables, hidden from search engines and with email held back. Delete it with one click when you're
-done.
+tables, hidden from search engines and with email held back. Bring its changes to the live site with
+**See what changed**, and delete it with one click when you're done.
 
 </details>
 
