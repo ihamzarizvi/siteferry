@@ -137,6 +137,8 @@ final class Admin_Bar {
 				return __( 'Updating addresses', 'siteferry' );
 			case 'reset':
 				return __( 'Site reset', 'siteferry' );
+			case 'domain':
+				return __( 'Changing the address', 'siteferry' );
 			default:
 				return __( 'SiteFerry job', 'siteferry' );
 		}

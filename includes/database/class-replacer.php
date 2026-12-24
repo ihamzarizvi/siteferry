@@ -46,9 +46,17 @@ final class Replacer {
 	);
 
 	/**
+	 * Texts that stay as they are although a search is found in them (example.com.au next to
+	 * example.com): given as pairs of a text with itself.
+	 *
+	 * @var array<string,string>
+	 */
+	private $keep = array();
+
+	/**
 	 * Constructor.
 	 *
-	 * @param array<string,string> $pairs Search => replace. Empty searches and no-op pairs are dropped.
+	 * @param array<string,string> $pairs Search => replace. Empty searches are dropped; a text paired with itself is protected.
 	 */
 	public function __construct( array $pairs ) {
 		$this->pairs = array();
@@ -56,6 +64,8 @@ final class Replacer {
 			$search = (string) $search;
 			if ( '' !== $search && $search !== (string) $replace ) {
 				$this->pairs[ $search ] = (string) $replace;
+			} elseif ( '' !== $search ) {
+				$this->keep[ $search ] = $search;
 			}
 		}
 	}
@@ -112,7 +122,7 @@ final class Replacer {
 			}
 			++$this->stats['broken'];
 		}
-		return strtr( $value, $this->pairs );
+		return strtr( $value, $this->pairs + $this->keep );
 	}
 
 	/**
@@ -279,7 +289,7 @@ final class Replacer {
 				return $rewritten;
 			}
 		}
-		return strtr( $string, $this->pairs );
+		return strtr( $string, $this->pairs + $this->keep );
 	}
 
 	/**

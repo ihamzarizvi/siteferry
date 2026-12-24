@@ -23,6 +23,7 @@
 		'staging-delete': __( 'Deleting the staging copy', 'siteferry' ),
 		checklist: __( 'Updating addresses from the checklist', 'siteferry' ),
 		reset: __( 'A site reset', 'siteferry' ),
+		domain: __( 'Changing the address', 'siteferry' ),
 	};
 	const JOB_TYPES = {
 		export: __( 'Backup', 'siteferry' ),
@@ -34,6 +35,7 @@
 		'staging-delete': __( 'Delete staging copy', 'siteferry' ),
 		checklist: __( 'Update addresses (checklist)', 'siteferry' ),
 		reset: __( 'Site reset', 'siteferry' ),
+		domain: __( 'Change of address', 'siteferry' ),
 	};
 	const JOB_STATES = {
 		pending: [ __( 'Not started', 'siteferry' ), 'is-busy' ],
@@ -73,6 +75,8 @@
 		'staging.delete': __( 'Delete', 'siteferry' ),
 		'reset.backup': __( 'Backup', 'siteferry' ),
 		'reset.apply': __( 'Reset', 'siteferry' ),
+		'domain.copy': __( 'Copy tables', 'siteferry' ),
+		'domain.replace': __( 'Addresses', 'siteferry' ),
 		upload: __( 'Upload', 'siteferry' ),
 	};
 	// Files at the top of a backup that describe it rather than being site content.
@@ -101,6 +105,7 @@
 		move: 'restore',
 		drive: 'restore',
 		staging: 'tools',
+		domain: 'tools',
 		reset: 'tools',
 		checklist: 'tools',
 		access: 'tools',
@@ -7856,6 +7861,8 @@
 			loadChecklist();
 		} else if ( event.target.id === 'siteferry-reset' && ! resetBusy ) {
 			loadReset();
+		} else if ( event.target.id === 'siteferry-domain' && ! domainBusy ) {
+			loadDomain();
 		} else if ( event.target.id === 'siteferry-access' ) {
 			loadAccess();
 		}
@@ -8099,6 +8106,118 @@
 		} finally {
 			stagingBusy = false;
 			await loadStaging();
+		}
+	}
+
+	// ------------------------------------------------------------ Change address
+
+	let domainBusy = false;
+	let domainCheck = null; // What the server said about the typed address.
+
+	async function loadDomain() {
+		const form = $( 'siteferry-domain-form' );
+		const blocked = $( 'siteferry-domain-blocked' );
+		let info;
+		try {
+			info = await api( 'GET', 'domain' );
+		} catch ( error ) {
+			info = { blockers: [ error.message ] };
+		}
+		blocked.hidden = ! info.blockers.length;
+		blocked.replaceChildren( ...info.blockers.map( ( text ) => el( 'p', { text } ) ) );
+		form.hidden = ! blocked.hidden;
+		if ( info.home ) {
+			$( 'siteferry-domain-label' ).textContent = sprintf( /* translators: %s: the site's present address */ __( 'The address is %s now. New address:', 'siteferry' ), info.home );
+		}
+		showDomainCheck( null );
+	}
+
+	/** Shows what a change would do (null: not checked yet), and sets the button to the next step. */
+	function showDomainCheck( found ) {
+		domainCheck = found;
+		const box = $( 'siteferry-domain-found' );
+		const go = $( 'siteferry-domain-go' );
+		box.hidden = ! found;
+		go.classList.toggle( 'sf-danger', !! found && ! found.reaches );
+		go.disabled = false;
+		if ( ! found ) {
+			go.textContent = __( 'Check the new address', 'siteferry' );
+			return;
+		}
+		const number = ( n ) => n.toLocaleString();
+		const rows = sprintf( /* translators: 1: number of places, 2: number of database tables */ _n( 'The present address is used in %1$s place in %2$s of this site\'s tables.', 'The present address is used in %1$s places in %2$s of this site\'s tables.', found.rows, 'siteferry' ), ( found.whole ? '' : '≥ ' ) + number( found.rows ), number( found.tables ) );
+		const nodes = [
+			el( 'p', {}, [ el( 'strong', { text: found.reaches ? sprintf( /* translators: %s: an address */ __( '%s leads to this site.', 'siteferry' ), found.to ) : found.why } ) ] ),
+			el( 'p', { text: rows } ),
+			el( 'p', { text: __( 'You will need to log in again at the new address. You can undo the change for 7 days.', 'siteferry' ) } ),
+		];
+		if ( ! found.reaches ) {
+			const sure = el( 'input', { type: 'checkbox', id: 'siteferry-domain-force' } );
+			sure.addEventListener( 'change', () => ( go.disabled = ! sure.checked ) );
+			nodes.push(
+				el( 'p', { text: __( 'If you change it now, nobody can open the site or log in until the new address works. Without a login, only "wp siteferry undo" on the server brings the old address back.', 'siteferry' ) } ),
+				el( 'p', {}, [ el( 'label', {}, [ sure, ' ' + __( 'Change it anyway', 'siteferry' ) ] ) ] )
+			);
+			go.disabled = true;
+		}
+		box.className = 'sf-result ' + ( found.reaches ? 'is-done' : 'is-failed' );
+		box.replaceChildren( ...nodes );
+		go.textContent = __( 'Change the address', 'siteferry' );
+	}
+
+	/** First checks the address, then changes it. */
+	async function submitDomain( event ) {
+		event.preventDefault();
+		const go = $( 'siteferry-domain-go' );
+		if ( domainBusy || go.disabled ) {
+			return;
+		}
+		const checked = domainCheck;
+		domainBusy = true;
+		go.disabled = true;
+		try {
+			if ( ! checked ) {
+				go.textContent = __( 'Checking...', 'siteferry' );
+				showDomainCheck( await api( 'POST', 'domain/check', { json: { url: $( 'siteferry-domain-new' ).value } } ) );
+				return;
+			}
+			const started = await api( 'POST', 'domain', { json: { url: checked.to, force: ! checked.reaches } } );
+			remember( started.job, started.token );
+			await runDomain( started.job.id, started.token );
+		} catch ( error ) {
+			showDomainCheck( null );
+			notice( error.message, 'error' );
+		} finally {
+			domainBusy = false;
+		}
+	}
+
+	async function runDomain( id, token ) {
+		domainBusy = true;
+		$( 'siteferry-domain-form' ).hidden = true;
+		const view = progressView( 'siteferry-domain-progress' );
+		view.start( __( 'Copying tables...', 'siteferry' ) );
+		const again = () => el( 'p', { class: 'sf-actions' }, [ button( __( 'Back to the form', 'siteferry' ), () => {
+			$( 'siteferry-domain-progress' ).hidden = true;
+			loadDomain();
+		}, 'button' ) ] );
+		try {
+			const job = await driveJob( id, token, progressHandler( view ), view );
+			store.remove( JOB_KEY );
+			if ( job.status === 'done' ) {
+				const done = job.result.domain;
+				view.finish( true, sprintf( /* translators: %s: the site's new address */ __( 'The address is now %s', 'siteferry' ), done.to ), [
+					el( 'p', { text: sprintf( /* translators: %s: a number */ _n( '%s place updated.', '%s places updated.', done.rows, 'siteferry' ), done.rows.toLocaleString() ) + ' ' + __( 'Clear caches and CDNs, and tell services that know the old address (Google Search Console, payment providers).', 'siteferry' ) } ),
+					el( 'p', { class: 'sf-actions' }, [ el( 'a', { class: 'button button-primary', href: done.admin, text: __( 'Log in at the new address', 'siteferry' ) } ) ] ),
+					...warningList( job ),
+				] );
+			} else {
+				view.finish( false, __( 'Stopped', 'siteferry' ), [ el( 'p', { text: job.error || job.status } ), el( 'p', { text: __( 'The site keeps its old address.', 'siteferry' ) } ), again() ] );
+			}
+		} catch ( error ) {
+			view.finish( false, __( 'Stopped', 'siteferry' ), [ el( 'p', { text: error.message } ), again() ] );
+		} finally {
+			domainBusy = false;
 		}
 	}
 
@@ -8479,11 +8598,19 @@
 			clean: [ __( 'Site cleaned up %s.', 'siteferry' ), __( 'Undo this clean-up', 'siteferry' ) ],
 		};
 		/* translators: %s: when, such as today, 7:21 PM */
-		const [ happened, undoText ] = kinds[ undo.kind ] || [ __( 'Restored %s.', 'siteferry' ), __( 'Undo this restore', 'siteferry' ) ];
+		const [ happened, undoText ] = undo.kind === 'domain' ? [ '', __( 'Undo the change of address', 'siteferry' ) ] : kinds[ undo.kind ] || [ __( 'Restored %s.', 'siteferry' ), __( 'Undo this restore', 'siteferry' ) ];
 		box.replaceChildren(
 			el( 'p', {}, [
 				el( 'strong', {
-					text: moved
+					text: undo.kind === 'domain'
+						? sprintf(
+								/* translators: 1: old address, 2: new address, 3: when, such as today, 7:21 PM */
+								__( 'Address changed from %1$s to %2$s %3$s.', 'siteferry' ),
+								undo.from,
+								undo.to,
+								when( undo.time, true )
+						  )
+						: moved
 						? sprintf(
 								/* translators: 1: address of the other site, 2: when, such as today, 7:21 PM */
 								__( 'Moved %1$s here %2$s.', 'siteferry' ),
@@ -8511,7 +8638,8 @@
 
 	/** Puts back the site as it was before the last restore, from the copy kept on this server. */
 	async function undoKept( undo, trigger ) {
-		if ( ! window.confirm( undo.kind ? __( 'Undo the reset? This site goes back to how it was just before it. Changes made since then are lost.', 'siteferry' ) : __( 'Undo the last restore? This site goes back to how it was just before it, files and database. Changes made since then are lost.', 'siteferry' ) ) ) {
+		const address = undo.kind === 'domain';
+		if ( ! window.confirm( address ? sprintf( /* translators: %s: the site's old address */ __( 'Undo the change of address? This site goes back to %s, and its content to how it was just before the change. Changes made since then are lost.', 'siteferry' ), undo.from ) : undo.kind ? __( 'Undo the reset? This site goes back to how it was just before it. Changes made since then are lost.', 'siteferry' ) : __( 'Undo the last restore? This site goes back to how it was just before it, files and database. Changes made since then are lost.', 'siteferry' ) ) ) {
 			return;
 		}
 		const box = $( 'siteferry-undo' );
@@ -8524,7 +8652,7 @@
 			const left = done.left || [];
 			box.replaceChildren(
 				el( 'p', {}, [
-					el( 'strong', { text: undo.kind ? __( 'Reset undone.', 'siteferry' ) : __( 'Restore undone.', 'siteferry' ) } ),
+					el( 'strong', { text: address ? __( 'The old address is back.', 'siteferry' ) : undo.kind ? __( 'Reset undone.', 'siteferry' ) : __( 'Restore undone.', 'siteferry' ) } ),
 					' ' + __( 'This site is as it was just before it. You may need to log in again.', 'siteferry' ),
 				] ),
 				...( left.length
@@ -8537,7 +8665,7 @@
 							),
 					  ]
 					: [] ),
-				el( 'p', { class: 'sf-actions' }, [ el( 'a', { class: 'button button-primary', href: cfg.loginUrl, text: __( 'Log in', 'siteferry' ) } ) ] )
+				el( 'p', { class: 'sf-actions' }, [ el( 'a', { class: 'button button-primary', href: address ? undo.from + '/wp-login.php' : cfg.loginUrl, text: __( 'Log in', 'siteferry' ) } ) ] )
 			);
 		} catch ( error ) {
 			box.querySelectorAll( 'button' ).forEach( ( b ) => ( b.disabled = false ) );
@@ -8638,6 +8766,10 @@
 				resetBusy = true; // Opening the tool shows this job, not the form.
 				toggleDrawer( 'reset', true );
 				await runReset( active.id, token );
+			} else if ( active.type === 'domain' ) {
+				domainBusy = true;
+				toggleDrawer( 'domain', true );
+				await runDomain( active.id, token );
 			} else if ( active.type === 'checklist' ) {
 				toggleDrawer( 'checklist', true );
 				await runChecklistJob( active.id, token );
@@ -8687,6 +8819,10 @@
 				toggleDrawer( 'options', false ); // A click beside the sheet.
 			}
 		} );
+		if ( $( 'siteferry-domain-form' ) ) {
+			$( 'siteferry-domain-form' ).addEventListener( 'submit', submitDomain );
+			$( 'siteferry-domain-new' ).addEventListener( 'input', () => showDomainCheck( null ) );
+		}
 		if ( $( 'siteferry-reset-form' ) ) {
 			$( 'siteferry-reset-form' ).addEventListener( 'submit', startReset );
 			$( 'siteferry-reset-form' ).addEventListener( 'input', syncReset );

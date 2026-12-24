@@ -161,6 +161,11 @@ final class Rest {
 			array( '/review', WP_REST_Server::CREATABLE, 'answer_review', $view ),
 			array( '/reset', WP_REST_Server::READABLE, 'reset', $restore ),
 			array( '/reset', WP_REST_Server::CREATABLE, 'start_reset', $restore ),
+			array( '/domain', WP_REST_Server::READABLE, 'domain', $restore ),
+			array( '/domain', WP_REST_Server::CREATABLE, 'start_domain', $restore ),
+			array( '/domain/check', WP_REST_Server::CREATABLE, 'check_domain', $restore ),
+			// Asked by this site itself through a new address, with a one-time secret; says only yes or no.
+			array( '/domain/hello', WP_REST_Server::READABLE, 'domain_hello', '__return_true' ),
 			array( '/staging', WP_REST_Server::READABLE, 'staging', $view ),
 			array( '/staging', WP_REST_Server::CREATABLE, 'start_staging', $settings ),
 			array( '/staging/delete', WP_REST_Server::CREATABLE, 'delete_staging', $restore ),
@@ -767,6 +772,47 @@ final class Rest {
 			'job'   => $job->summary(),
 			'token' => $token,
 		);
+	}
+
+	/**
+	 * This site's address, and why it cannot be changed here if so.
+	 */
+	public static function domain(): array {
+		return \SiteFerry\Domain\Domain::overview();
+	}
+
+	/**
+	 * What changing to another address would do, and whether it leads to this site.
+	 *
+	 * @param WP_REST_Request $request Request with "url".
+	 */
+	public static function check_domain( WP_REST_Request $request ): array {
+		self::slice_seconds(); // More time, where the server allows it.
+		return \SiteFerry\Domain\Domain::preview( (string) $request->get_param( 'url' ) );
+	}
+
+	/**
+	 * Starts changing the address.
+	 *
+	 * @param WP_REST_Request $request Request with "url", and "force" when it does not lead here yet.
+	 */
+	public static function start_domain( WP_REST_Request $request ): array {
+		self::assert_idle();
+		list( $job, $token ) = \SiteFerry\Domain\Domain::start( (string) $request->get_param( 'url' ), rest_sanitize_boolean( $request->get_param( 'force' ) ) );
+		return array(
+			'job'   => $job->summary(),
+			'token' => $token,
+		);
+	}
+
+	/**
+	 * Whether the request reached the site that sent it (see Domain::reach).
+	 *
+	 * @param WP_REST_Request $request Request with "proof".
+	 */
+	public static function domain_hello( WP_REST_Request $request ): array {
+		$proof = $request->get_param( 'proof' );
+		return array( 'here' => is_string( $proof ) && \SiteFerry\Domain\Domain::proves( $proof ) );
 	}
 
 	/**

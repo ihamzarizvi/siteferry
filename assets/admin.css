@@ -4688,6 +4688,7 @@ details.sf-dest[open] > .sf-dest-head::after {
 	overflow-wrap: anywhere;
 }
 
+#siteferry-domain-progress,
 #siteferry-reset-progress {
 	margin: 14px 0 0;
 }
@@ -4709,6 +4710,7 @@ details.sf-dest[open] > .sf-dest-head::after {
 	margin: 16px 0;
 }
 
+.siteferry #siteferry-domain-new,
 .siteferry #siteferry-reset-confirm {
 	width: 100%;
 	max-width: 360px;

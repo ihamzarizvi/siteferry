@@ -100,6 +100,16 @@ final class Table_Replacer {
 	}
 
 	/**
+	 * How many rows of a planned table hold a search string.
+	 *
+	 * @param array $plan Plan from plan().
+	 */
+	public function count( array $plan ): int {
+		$found = Raw_Query::column( $this->db, 'SELECT COUNT(*) FROM ' . Sql::identifier( $plan['table'] ) . ' WHERE ' . $this->match_condition( $plan['columns'] ) );
+		return (int) ( $found[0] ?? 0 );
+	}
+
+	/**
 	 * Processes one batch.
 	 *
 	 * @param array $plan In/out: plan from plan().

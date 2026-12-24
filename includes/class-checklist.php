@@ -107,6 +107,16 @@ final class Checklist {
 	}
 
 	/**
+	 * Forgets the last move (it was undone).
+	 */
+	public static function forget_move(): void {
+		$file = Storage::root() . '/' . self::MOVE_FILE;
+		if ( is_file( $file ) ) {
+			wp_delete_file( $file );
+		}
+	}
+
+	/**
 	 * The last move that changed the address, or null.
 	 *
 	 * @return array{from:array,to:array,time:int}|null

@@ -59,6 +59,8 @@ final class Runner {
 		'checklist.replace' => \SiteFerry\Checklist_Step::class,
 		'reset.backup'    => \SiteFerry\Reset\Backup_Step::class,
 		'reset.apply'     => \SiteFerry\Reset\Reset_Step::class,
+		'domain.copy'     => \SiteFerry\Domain\Copy_Step::class,
+		'domain.replace'  => \SiteFerry\Domain\Replace_Step::class,
 	);
 
 	/** File in the job folder that asks the running slice to end early, so the job can be cancelled. */

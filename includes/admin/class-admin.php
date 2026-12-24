@@ -522,6 +522,28 @@ final class Admin {
 					</div>
 				</details>
 				<?php if ( ! is_multisite() && \SiteFerry\Security\Caps::can( \SiteFerry\Security\Caps::RESTORE ) ) : ?>
+				<details class="sf-dest sf-tool" id="siteferry-domain">
+					<summary class="sf-dest-head">
+						<span class="sf-dest-icon dashicons dashicons-admin-site-alt3" aria-hidden="true"></span>
+						<span class="sf-dest-text">
+							<span class="sf-dest-name"><?php esc_html_e( 'Change address', 'siteferry' ); ?></span>
+							<span class="sf-dest-state"><?php esc_html_e( 'Give this site another domain, or switch it to https', 'siteferry' ); ?></span>
+						</span>
+					</summary>
+					<div class="sf-dest-body">
+						<div id="siteferry-domain-blocked" class="sf-result is-failed" hidden></div>
+						<form id="siteferry-domain-form" class="sf-reset" novalidate hidden>
+							<p class="sf-drawer-note"><?php esc_html_e( 'SiteFerry changes the address in the settings and in every post, page, menu and plugin setting that uses it. Point the new domain at this server first.', 'siteferry' ); ?></p>
+							<p class="sf-field">
+								<label for="siteferry-domain-new" id="siteferry-domain-label"></label>
+								<input type="url" id="siteferry-domain-new" autocomplete="off" spellcheck="false" placeholder="https://">
+							</p>
+							<div id="siteferry-domain-found" role="status" hidden></div>
+							<p class="sf-actions"><button type="submit" class="button button-primary" id="siteferry-domain-go"></button></p>
+						</form>
+						<div id="siteferry-domain-progress" class="sf-progress" hidden></div>
+					</div>
+				</details>
 				<details class="sf-dest sf-tool" id="siteferry-reset">
 					<summary class="sf-dest-head">
 						<span class="sf-dest-icon dashicons dashicons-image-rotate" aria-hidden="true"></span>

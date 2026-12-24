@@ -285,6 +285,9 @@ final class Undo_Copy {
 			wp_cache_delete( 'alloptions', 'options' );
 			delete_option( Import::UNDO_OPTION );
 
+			if ( 'domain' === $job->type() ) {
+				\SiteFerry\Checklist::forget_move();
+			}
 			$result           = $job->result();
 			$result['undone'] = time();
 			$job->set_result( $result );
